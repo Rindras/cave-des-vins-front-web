@@ -206,7 +206,7 @@ export class ReportBuilder {
         map((payments) => ({
           columns: [
             column('employee', $localize`Employee`),
-            column('period', $localize`Period`),
+            column('period', $localize`Period`, 'date'),
             column('amount', $localize`Net amount`, 'money'),
             column('status', $localize`Status`),
           ],
@@ -226,7 +226,7 @@ export class ReportBuilder {
       this.api.all<ProfitDistribution>(API_PATHS.distributions).pipe(
         map((distributions) => ({
           columns: [
-            column('period', $localize`Period`),
+            column('period', $localize`Period`, 'date'),
             column('partner', $localize`Partner`),
             column('amount', $localize`Amount`, 'money'),
             column('status', $localize`Status`),
@@ -258,7 +258,7 @@ export class ReportBuilder {
         const points = totalsBy(sales, label, ({ total }) => total);
         return {
           columns: [
-            column('label', heading),
+            column('label', heading, byDate ? 'date' : 'text'),
             column('count', $localize`Number of sales`, 'number'),
             column('value', $localize`Total`, 'money'),
           ],

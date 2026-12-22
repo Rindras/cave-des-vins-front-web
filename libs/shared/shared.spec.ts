@@ -14,6 +14,7 @@ describe('shared', () => {
     const formatter = TestBed.inject(FormatterService);
     expect(formatter.money(45_000).replace(/\s/g, ' ')).toBe('45 000 Ar');
     expect(formatter.format('2026-03-01', 'date')).toBe('01/03/2026');
+    expect(formatter.format('2026-03', 'date')).toBe('03/2026');
     expect(formatter.format('2026-03-31T22:30:00Z', 'datetime')).toContain('01/04/2026');
     expect(formatter.format(2_550, 'percent')).toBe('25,5 %');
     expect(formatter.format(['CASH', 'BANK_CARD'], 'list')).toBe('Cash, Card');

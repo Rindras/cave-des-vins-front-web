@@ -5,11 +5,12 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatSelectModule } from '@angular/material/select';
 import { Clock, SessionStore } from '@cave/core';
 import { remoteData } from '@cave/crud';
-import { type DateRange, type Report, presetRange } from '@cave/domain';
+import { type DateRange, type Report, displayDate, presetRange } from '@cave/domain';
 import {
   DateRangePickerComponent,
   EmptyStateComponent,
   ErrorStateComponent,
+  FormatterService,
   LoadingStateComponent,
   PageHeaderComponent,
   ValuePipe,
@@ -38,6 +39,7 @@ import { toCsv } from './report-csv';
 export class ReportsPage {
   private readonly builder = inject(ReportBuilder);
   private readonly session = inject(SessionStore);
+  private readonly formatter = inject(FormatterService);
 
   protected readonly groups = computed(() =>
     REPORT_GROUPS.filter(({ permission }) => this.session.can(permission)),
@@ -54,8 +56,11 @@ export class ReportsPage {
 
   protected export(report: Report): void {
     const { from, to } = this.range();
-    const file = new Blob([toCsv(report)], { type: 'text/csv;charset=utf-8' });
-    saveBlob(file, `${this.reportId()}_${from}_${to}.csv`);
+    // A file name cannot contain slashes.
+    const period = [from, to].map((date) => displayDate(date).replaceAll('/', '-')).join('_');
+    const content = toCsv(report, (value, format) => this.formatter.format(value, format));
+    const file = new Blob([content], { type: 'text/csv;charset=utf-8' });
+    saveBlob(file, `${this.reportId()}_${period}.csv`);
   }
 
   protected print(): void {

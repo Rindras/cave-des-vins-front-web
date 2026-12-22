@@ -1,7 +1,13 @@
 import type { Routes } from '@angular/router';
 import { API_PATHS } from '@cave/core';
 import { type ResourceDefinition, resourceRoutes } from '@cave/crud';
-import { PAYMENT_METHODS, PERMISSIONS, type Partner, type ProfitDistribution } from '@cave/domain';
+import {
+  PAYMENT_METHODS,
+  PERMISSIONS,
+  type Partner,
+  type ProfitDistribution,
+  displayDate,
+} from '@cave/domain';
 import { codeLabel } from '@cave/shared';
 
 const permission = PERMISSIONS.partnershipManage;
@@ -81,7 +87,7 @@ const DISTRIBUTIONS: ResourceDefinition<ProfitDistribution> = {
   title: $localize`Profit distributions`,
   singular: $localize`distribution`,
   createLink: { route: 'new', permission },
-  heading: ({ periodStart }) => $localize`Distribution ${periodStart.slice(0, 7)}:period:`,
+  heading: ({ periodStart }) => $localize`Distribution ${displayDate(periodStart.slice(0, 7))}:period:`,
   columns: [
     { key: 'periodStart', label: $localize`From`, format: 'date' },
     { key: 'periodEnd', label: $localize`To`, format: 'date' },

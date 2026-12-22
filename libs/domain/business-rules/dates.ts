@@ -14,6 +14,11 @@ export function toBusinessDate(instant: Date, timeZone: string): BusinessDate {
   return `${part('year')}-${part('month')}-${part('day')}`;
 }
 
+/** Day first, as in French: `YYYY-MM-DD` gives `DD/MM/YYYY`, and the month `YYYY-MM` gives `MM/YYYY`. */
+export function displayDate(date: string): string {
+  return date.slice(0, 10).split('-').reverse().join('/');
+}
+
 /** First and last day of a `YYYY-MM` month. */
 export function monthRange(month: string): DateRange {
   const [year, number] = month.split('-').map(Number);

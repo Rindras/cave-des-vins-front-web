@@ -1,5 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { APP_CONFIG } from '@cave/core';
+import { displayDate } from '@cave/domain';
 import { codeLabel } from './labels';
 
 export type ValueFormat =
@@ -38,7 +39,8 @@ export class FormatterService {
       case 'percent':
         return `${this.number.format(Number(value) / 100)} %`;
       case 'date':
-        return this.date(text);
+        // Calendar days and months are reformatted as text, never shifted by a timezone.
+        return displayDate(text);
       case 'datetime':
         return this.dateTime.format(new Date(text));
       case 'code':
@@ -46,11 +48,5 @@ export class FormatterService {
       default:
         return text;
     }
-  }
-
-  /** Business dates are calendar days: reformatted as text, never shifted by a timezone. */
-  private date(value: string): string {
-    const [year, month, day] = value.slice(0, 10).split('-');
-    return `${day}/${month}/${year}`;
   }
 }

@@ -1,6 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { DateAdapter, type MatDateFormats } from '@angular/material/core';
 import { Clock, loadedLanguage } from '@cave/core';
+import { displayDate } from '@cave/domain';
 
 type DateFormat = 'date' | 'month' | 'monthName' | 'monthYear' | 'full';
 type NameStyle = 'long' | 'short' | 'narrow';
@@ -104,12 +105,11 @@ export class BusinessDateAdapter extends DateAdapter<string> {
   }
 
   format(date: string, format: DateFormat): string {
-    const [year, month, day] = date.split('-');
     switch (format) {
       case 'date':
-        return `${day}/${month}/${year}`;
+        return displayDate(date);
       case 'month':
-        return `${month}/${year}`;
+        return displayDate(date.slice(0, 7));
       case 'monthName':
         return this.name(this.instant(date), { month: 'short' });
       case 'monthYear':

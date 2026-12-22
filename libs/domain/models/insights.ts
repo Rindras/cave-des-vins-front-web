@@ -25,7 +25,7 @@ export interface FinancialSummary {
   readonly operatingResult: Money;
 }
 
-export type ReportCellFormat = 'text' | 'money' | 'number' | 'datetime';
+export type ReportCellFormat = 'text' | 'money' | 'number' | 'date' | 'datetime';
 
 export interface Report {
   readonly columns: readonly {

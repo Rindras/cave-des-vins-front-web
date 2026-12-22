@@ -1,7 +1,7 @@
 import type { Routes } from '@angular/router';
 import { API_PATHS } from '@cave/core';
 import { type ResourceDefinition, resourceRoutes } from '@cave/crud';
-import { PERMISSIONS, type SalaryPayment, type SalaryRecord } from '@cave/domain';
+import { PERMISSIONS, type SalaryPayment, type SalaryRecord, displayDate } from '@cave/domain';
 import { type FieldDef, statusPresentation } from '@cave/shared';
 
 const permission = PERMISSIONS.payrollManage;
@@ -40,10 +40,10 @@ const PAYMENTS: ResourceDefinition<SalaryPayment> = {
   singular: $localize`salary payment`,
   createLink: { route: 'new', permission },
   defaultSort: 'period,desc',
-  heading: ({ employeeName, period }) => `${employeeName} – ${period}`,
+  heading: ({ employeeName, period }) => `${employeeName} – ${displayDate(period)}`,
   columns: [
     { key: 'employeeName', label: $localize`Employee` },
-    { key: 'period', label: $localize`Period`, sortable: true },
+    { key: 'period', label: $localize`Period`, format: 'date', sortable: true },
     { key: 'baseAmount', label: $localize`Base salary`, format: 'money' },
     { key: 'bonuses', label: $localize`Bonuses`, format: 'money' },
     { key: 'deductions', label: $localize`Deductions`, format: 'money' },
@@ -67,7 +67,7 @@ const PAYMENTS: ResourceDefinition<SalaryPayment> = {
       title: $localize`Payment receipt`,
       rows: [
         { key: 'employeeName', label: $localize`Employee` },
-        { key: 'period', label: $localize`Period` },
+        { key: 'period', label: $localize`Period`, format: 'date' },
         { key: 'baseAmount', label: $localize`Base salary`, format: 'money' },
         { key: 'bonuses', label: $localize`Bonuses`, format: 'money' },
         { key: 'deductions', label: $localize`Deductions`, format: 'money' },

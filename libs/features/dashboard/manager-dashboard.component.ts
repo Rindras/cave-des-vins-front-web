@@ -9,6 +9,7 @@ import {
   type SeriesPoint,
   chronological,
   completedSales,
+  displayDate,
   presetRange,
   stockStatus,
   summarizeFinances,
@@ -146,7 +147,7 @@ export class ManagerDashboardComponent {
             ({ businessDate }) => businessDate,
             ({ total }) => total,
           ),
-        ),
+        ).map(({ label, value }) => ({ label: displayDate(label), value })),
       ),
       single(
         $localize`Best-selling products`,

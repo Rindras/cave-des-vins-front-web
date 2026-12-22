@@ -102,6 +102,7 @@ test('pays a salary', async ({ page }) => {
   await page.getByRole('button', { name: 'Review payment' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Prepare' }).click();
   await expect(page.getByRole('heading', { name: 'Payment receipt' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Employee One – \d{2}\/\d{4}$/ })).toBeVisible();
   await page.getByRole('button', { name: 'Confirm payment' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Confirm payment' }).click();
   await expect(page.getByText('Paid', { exact: true })).toBeVisible();
@@ -170,7 +171,7 @@ test('counts a sale in the dashboard and in the reports', async ({ page }) => {
   await expect(page.getByRole('row', { name: /Whisky Specimen.*[1-9][\d\s]*000 Ar/ })).toBeVisible();
   await expect(page.getByRole('listbox')).toHaveCount(0);
   await choose(page, 'Report', 'Daily sales');
-  await expect(page.getByRole('row', { name: /^\d{4}-\d{2}-\d{2}|^\d{2}\/\d{2}\/\d{4}/ })).toBeVisible();
+  await expect(page.getByRole('row', { name: /^\d{2}\/\d{2}\/\d{4}/ })).toBeVisible();
 });
 
 test('shows the dashboard, a report and its export', async ({ page }) => {
@@ -183,7 +184,9 @@ test('shows the dashboard, a report and its export', async ({ page }) => {
   await expect(page.getByRole('cell', { name: 'Whisky Specimen' })).toBeVisible();
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'CSV' }).click();
-  expect((await download).suggestedFilename()).toMatch(/^stock-current.*\.csv$/);
+  expect((await download).suggestedFilename()).toMatch(
+    /^stock-current_\d{2}-\d{2}-\d{4}_\d{2}-\d{2}-\d{4}\.csv$/,
+  );
 });
 
 test('adjusts the stock of a product', async ({ page }) => {
