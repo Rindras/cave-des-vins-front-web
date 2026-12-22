@@ -1,7 +1,10 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { AppError, Clock, DeviceService, LocalDatabase, SessionStore } from '@cave/core';
-import type { LocalWrite, OperationType, PendingOperation, Sale } from '@cave/domain';
+import type { LocalWrite, OperationType, PendingOperation, Sale, SyncAcknowledgment } from '@cave/domain';
 import { Subject } from 'rxjs';
+
+/** Starts every number given on the device, until the server assigns the official one. */
+export const PROVISIONAL_PREFIX = 'TMP-';
 
 export interface NewOperation {
   readonly operationType: OperationType;
@@ -91,7 +94,7 @@ export class OperationQueueService {
   async entityStatus(
     operation: PendingOperation,
     syncStatus: PendingOperation['status'],
-    reference?: string,
+    ack?: SyncAcknowledgment,
   ): Promise<LocalWrite[]> {
     if (operation.operationType === 'SALE_CREATE') {
       const sale = await this.sales.getById(operation.entityId);
@@ -100,7 +103,12 @@ export class OperationQueueService {
             {
               store: 'sales',
               type: 'put',
-              value: { ...sale, syncStatus, saleNumber: reference ?? sale.saleNumber },
+              value: {
+                ...sale,
+                syncStatus,
+                saleNumber: ack?.reference ?? sale.saleNumber,
+                syncWarning: ack?.message,
+              },
             },
           ]
         : [];
@@ -111,7 +119,7 @@ export class OperationQueueService {
           {
             store: 'inventories',
             type: 'put',
-            value: { ...session, syncStatus, inventoryNumber: reference ?? session.inventoryNumber },
+            value: { ...session, syncStatus, inventoryNumber: ack?.reference ?? session.inventoryNumber },
           },
         ]
       : [];
@@ -132,5 +140,9 @@ export class OperationQueueService {
 }
 
 function cancelled(sale: Sale, cancellationReason: string): Sale {
+  if (!sale.saleNumber.startsWith(PROVISIONAL_PREFIX)) {
+    // The server has the sale: only sending the rest (its payment) is given up.
+    return { ...sale, syncStatus: 'SYNCED', syncWarning: cancellationReason };
+  }
   return { ...sale, status: 'CANCELLED', syncStatus: 'FAILED', cancellationReason };
 }

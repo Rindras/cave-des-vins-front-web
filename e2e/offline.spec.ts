@@ -10,7 +10,8 @@ test('sells offline, survives a restart without network, then synchronizes once'
   await openAs(page, 'cashier', '/sales/pos');
   await expect(page.getByRole('button', { name: 'Château Demo Rouge' })).toBeVisible();
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
-  await page.waitForFunction(() => navigator.serviceWorker.controller !== null || (location.reload(), false));
+  await openAs(page, 'cashier', '/sales/pos');
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
   await expect(page.getByRole('button', { name: 'Château Demo Rouge' })).toBeVisible();
 
   await context.setOffline(true);
@@ -26,11 +27,10 @@ test('sells offline, survives a restart without network, then synchronizes once'
   await expect(page.getByRole('cell', { name: /^TMP-/ })).toBeVisible();
   await expect(syncBadge(page)).toContainText('1');
 
-  // Loses the first answer: the server has applied the sale, but the device does not know.
-  let pushes = 0;
-  await context.route('**/api/v1/sync/push', async (route) => {
-    pushes++;
-    if (pushes === 1) {
+  // Loses the first answer: the server has recorded the sale, but the device does not know.
+  let sales = 0;
+  await context.route('**/api/v1/sales', async (route) => {
+    if (route.request().method() === 'POST' && ++sales === 1) {
       await route.fetch();
       await route.abort();
     } else {
@@ -38,13 +38,14 @@ test('sells offline, survives a restart without network, then synchronizes once'
     }
   });
   await context.setOffline(false);
-  await expect.poll(() => pushes).toBeGreaterThan(0);
+  await expect.poll(() => sales).toBeGreaterThan(0);
   await expect(syncBadge(page)).toContainText('Sync error');
   await syncBadge(page).click();
   await page.getByRole('button', { name: 'Synchronize now' }).click();
   await expect(syncBadge(page)).toContainText('Up to date');
-  await page.goto('/sales/device');
-  await expect(page.getByRole('cell', { name: /^S-\d+/ })).toHaveCount(1);
+  expect(sales).toBe(2);
+  await openAs(page, 'cashier', '/sales/device');
+  await expect(page.getByRole('cell', { name: /^SALE-/ })).toHaveCount(1);
   await expect(page.getByRole('cell', { name: 'Synchronized' })).toHaveCount(1);
 });
 
@@ -55,7 +56,7 @@ test('keeps a refused sale and lets a manager retry or give it up', async ({ pag
   await expect(syncBadge(page)).toContainText('Needs attention');
   await page.getByRole('button', { name: 'New sale' }).click();
   await syncBadge(page).click();
-  await expect(page.getByText('Insufficient stock for Sauvignon Test.')).toBeVisible();
+  await expect(page.getByText('Not enough stock of Sauvignon Test.')).toBeVisible();
   await page.getByRole('button', { name: 'Retry' }).click();
   await expect(syncBadge(page)).toContainText('Needs attention');
   await page.getByRole('button', { name: 'Give up' }).click();
@@ -66,6 +67,8 @@ test('keeps a refused sale and lets a manager retry or give it up', async ({ pag
 
 test('counts an inventory offline, then a manager validates it', async ({ page, context }) => {
   await openAs(page, 'manager', '/inventory');
+  // The products to count come from the first synchronization.
+  await expect(syncBadge(page)).toContainText('Up to date');
   await context.setOffline(true);
   await page.getByRole('button', { name: 'New inventory' }).click();
   await page.getByRole('spinbutton', { name: 'Rhum Échantillon' }).fill('10');

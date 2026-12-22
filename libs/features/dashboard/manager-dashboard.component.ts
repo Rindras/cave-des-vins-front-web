@@ -2,8 +2,19 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { ChartComponent } from '@cave/charts';
 import { API_PATHS, Clock } from '@cave/core';
 import { remoteData } from '@cave/crud';
-import { ResourceApiService } from '@cave/data-access';
-import { type DashboardSummary, type DateRange, type SeriesPoint, presetRange } from '@cave/domain';
+import { InsightsService, ResourceApiService } from '@cave/data-access';
+import {
+  type DateRange,
+  type SalePayment,
+  type SeriesPoint,
+  chronological,
+  completedSales,
+  presetRange,
+  stockStatus,
+  summarizeFinances,
+  totalsBy,
+  validExpenses,
+} from '@cave/domain';
 import {
   DateRangePickerComponent,
   ErrorStateComponent,
@@ -12,6 +23,10 @@ import {
   type ValueFormat,
   codeLabel,
 } from '@cave/shared';
+import { CatalogueStore } from '@cave/state';
+import { forkJoin, of } from 'rxjs';
+
+const BEST_SELLERS = 10;
 
 interface Indicator {
   readonly label: string;
@@ -22,7 +37,7 @@ interface Indicator {
 const money = (label: string, value: number): Indicator => ({ label, value, format: 'money' });
 const count = (label: string, value: number): Indicator => ({ label, value, format: 'number' });
 
-/** Displays aggregates computed by the backend; nothing is calculated from raw transactions here. */
+/** Calculated from the period's records, because the backend leaves most indicators at zero. */
 @Component({
   selector: 'cdv-manager-dashboard',
   imports: [
@@ -43,55 +58,70 @@ const count = (label: string, value: number): Indicator => ({ label, value, form
 })
 export class ManagerDashboardComponent {
   private readonly api = inject(ResourceApiService);
+  private readonly insights = inject(InsightsService);
+  private readonly catalogue = inject(CatalogueStore);
   protected readonly range = signal<DateRange>(presetRange('MONTH', inject(Clock).today()));
-  protected readonly summary = remoteData(this.range, (range) =>
-    this.api.get<DashboardSummary>(API_PATHS.dashboard, { ...range }),
+  protected readonly records = remoteData(this.range, (range) =>
+    forkJoin({
+      range: of(range),
+      financial: this.insights.records(range),
+      payments: this.api.all<SalePayment>(API_PATHS.payments, range),
+    }),
   );
 
   protected readonly groups = computed(() => {
-    const { commercial, stock, financial } = this.summary.value() ?? {};
+    const data = this.records.value();
+    if (!data) {
+      return [];
+    }
+    const summary = summarizeFinances(data.financial, data.range);
+    const products = this.catalogue.products();
+    const withStatus = (status: string) => products.filter((product) => stockStatus(product) === status);
     return [
-      commercial && {
+      {
         title: $localize`Sales`,
         indicators: [
-          money($localize`Today's revenue`, commercial.todayRevenue),
-          money($localize`Monthly revenue`, commercial.monthRevenue),
-          count($localize`Number of sales`, commercial.salesCount),
-          money($localize`Average sale`, commercial.averageSale),
+          money($localize`Revenue`, summary.revenue),
+          count($localize`Number of sales`, summary.salesCount),
+          money($localize`Average sale`, summary.averageSale),
         ],
       },
-      financial && {
+      {
         title: $localize`Finance`,
         indicators: [
-          money($localize`Gross margin`, financial.grossMargin),
-          money($localize`Cost of goods sold`, financial.costOfGoodsSold),
-          money($localize`Operating expenses`, financial.operatingExpenses),
-          money($localize`Employee salaries`, financial.employeeSalaries),
-          money($localize`Manager remuneration`, financial.managerRemuneration),
-          money($localize`Estimated operating result`, financial.operatingResult),
-          money($localize`Cash balance`, financial.cashBalance),
-          money($localize`Unpaid expenses`, financial.unpaidExpenses),
+          money($localize`Cost of goods sold`, summary.costOfGoodsSold),
+          money($localize`Gross margin`, summary.grossMargin),
+          // Without every record these would look right and be wrong.
+          ...(data.financial.complete
+            ? [
+                money($localize`Expenses`, summary.expenses),
+                money($localize`Unpaid expenses`, summary.unpaidExpenses),
+                money($localize`Salaries paid`, summary.salaries),
+                money($localize`Estimated operating result`, summary.operatingResult),
+              ]
+            : []),
         ],
       },
-      stock && {
+      {
         title: $localize`Stock`,
         indicators: [
-          count($localize`Total products`, stock.totalProducts),
-          count($localize`Low stock`, stock.lowStock),
-          count($localize`Out of stock`, stock.outOfStock),
-          money($localize`Stock valuation`, stock.valuation),
+          count($localize`Total products`, products.length),
+          count($localize`Low stock`, withStatus('LOW_STOCK').length),
+          count($localize`Out of stock`, withStatus('OUT_OF_STOCK').length),
         ],
       },
-    ].filter((group) => group !== undefined);
+    ];
   });
 
   protected readonly charts = computed(() => {
-    const charts = this.summary.value()?.charts;
-    if (!charts) {
+    const data = this.records.value();
+    if (!data) {
       return [];
     }
+    const sales = completedSales(data.financial.sales, data.range);
+    const expenses = validExpenses(data.financial.expenses, data.range);
+    const saleIds = new Set(sales.map(({ id }) => id));
     const revenue = $localize`Revenue`;
-    const expenses = $localize`Expenses`;
     const single = (
       heading: string,
       type: 'line' | 'horizontal-bar',
@@ -102,34 +132,53 @@ export class ManagerDashboardComponent {
       heading,
       type,
       format,
-      labels: points.map((point) => codeLabelIfCode(point.label)),
+      labels: points.map((point) => point.label),
       series: [{ label, values: points.map(({ value }) => value) }],
     });
     return [
-      single($localize`Sales evolution`, 'line', revenue, charts.salesEvolution),
-      {
-        heading: $localize`Revenue and expenses`,
-        type: 'bar' as const,
-        format: 'money' as const,
-        labels: charts.revenueVsExpenses.map(({ label }) => label),
-        series: [
-          { label: revenue, values: charts.revenueVsExpenses.map((point) => point.revenue) },
-          { label: expenses, values: charts.revenueVsExpenses.map((point) => point.expenses) },
-        ],
-      },
+      single(
+        $localize`Sales evolution`,
+        'line',
+        revenue,
+        chronological(
+          totalsBy(
+            sales,
+            ({ businessDate }) => businessDate,
+            ({ total }) => total,
+          ),
+        ),
+      ),
       single(
         $localize`Best-selling products`,
         'horizontal-bar',
         $localize`Units sold`,
-        charts.bestSellers,
+        totalsBy(
+          sales.flatMap(({ items }) => items),
+          ({ productName }) => productName,
+          ({ quantity }) => quantity,
+        ).slice(0, BEST_SELLERS),
         'number',
       ),
-      single($localize`Expenses by category`, 'horizontal-bar', expenses, charts.expensesByCategory),
-      single($localize`Sales by payment method`, 'horizontal-bar', revenue, charts.salesByPaymentMethod),
+      single(
+        $localize`Expenses by category`,
+        'horizontal-bar',
+        $localize`Expenses`,
+        totalsBy(
+          expenses,
+          ({ categoryName }) => categoryName,
+          ({ amount }) => amount,
+        ),
+      ),
+      single(
+        $localize`Sales by payment method`,
+        'horizontal-bar',
+        revenue,
+        totalsBy(
+          data.payments.filter(({ saleId }) => saleIds.has(saleId)),
+          ({ paymentMethod }) => codeLabel(paymentMethod),
+          ({ amount }) => amount,
+        ),
+      ),
     ];
   });
-}
-
-function codeLabelIfCode(label: string): string {
-  return /^[A-Z_]+$/.test(label) ? codeLabel(label) : label;
 }

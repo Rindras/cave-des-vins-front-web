@@ -4,10 +4,20 @@ import { DATE_RANGE_FILTERS, type ResourceDefinition, resourceRoutes } from '@ca
 import { PERMISSIONS, type Product, type StockMovement, stockStatus } from '@cave/domain';
 import { codeLabel, statusPresentation } from '@cave/shared';
 
-const ADJUSTMENT_TYPES = ['INCREASE', 'DECREASE', 'DAMAGED', 'CORRECTION'].map((value) => ({
+const ADJUSTMENT_TYPES = ['INCREASE', 'DECREASE', 'DAMAGE', 'CUSTOMER_RETURN'].map((value) => ({
   value,
   label: codeLabel(value),
 }));
+
+const MOVEMENT_TYPES = [
+  'SALE',
+  'SALE_CANCELLATION',
+  'PURCHASE_RECEIPT',
+  'INVENTORY_ADJUSTMENT',
+  'MANUAL_ADJUSTMENT',
+  'DAMAGE',
+  'CUSTOMER_RETURN',
+];
 
 const STOCK: ResourceDefinition<Product> = {
   endpoint: API_PATHS.stock,
@@ -42,20 +52,29 @@ const MOVEMENTS: ResourceDefinition<StockMovement> = {
   title: $localize`Stock movements`,
   singular: $localize`stock adjustment`,
   createLabel: $localize`Adjust stock`,
-  defaultSort: 'createdAt,desc',
+  defaultSort: 'movementDate,desc',
+  affectsCatalogue: true,
   columns: [
     { key: 'productName', label: $localize`Product` },
-    { key: 'type', label: $localize`Type`, format: 'code' },
+    { key: 'movementType', label: $localize`Type`, format: 'code' },
     { key: 'quantity', label: $localize`Quantity`, format: 'number' },
-    { key: 'previousStock', label: $localize`Previous stock`, format: 'number' },
-    { key: 'newStock', label: $localize`New stock`, format: 'number' },
-    { key: 'createdAt', label: $localize`Date`, format: 'datetime', sortable: true },
+    { key: 'quantityBefore', label: $localize`Previous stock`, format: 'number' },
+    { key: 'quantityAfter', label: $localize`New stock`, format: 'number' },
+    { key: 'movementDate', label: $localize`Date`, format: 'datetime', sortable: true },
     { key: 'userName', label: $localize`User` },
-    { key: 'reference', label: $localize`Reference` },
     { key: 'reason', label: $localize`Reason` },
   ],
-  filters: DATE_RANGE_FILTERS,
+  filters: [
+    ...DATE_RANGE_FILTERS,
+    {
+      key: 'movementType',
+      label: $localize`Type`,
+      type: 'select',
+      options: MOVEMENT_TYPES.map((value) => ({ value, label: codeLabel(value) })),
+    },
+  ],
   form: {
+    createPath: API_PATHS.stockAdjustments,
     createPermission: PERMISSIONS.stockAdjust,
     updatePermission: null,
     fields: [
@@ -67,7 +86,7 @@ const MOVEMENTS: ResourceDefinition<StockMovement> = {
         optionsFrom: { path: API_PATHS.products, label: 'name' },
       },
       {
-        key: 'type',
+        key: 'movementType',
         label: $localize`Adjustment type`,
         type: 'select',
         required: true,
@@ -78,8 +97,7 @@ const MOVEMENTS: ResourceDefinition<StockMovement> = {
         label: $localize`Quantity`,
         type: 'number',
         required: true,
-        min: 0,
-        hint: $localize`For a correction, enter the actual quantity in stock`,
+        min: 1,
       },
       { key: 'reason', label: $localize`Reason`, type: 'textarea', required: true },
     ],

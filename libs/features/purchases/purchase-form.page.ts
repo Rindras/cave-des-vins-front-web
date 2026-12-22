@@ -19,16 +19,16 @@ import {
   dateOrderValidator,
   integerValidator,
 } from '@cave/shared';
-import { forkJoin } from 'rxjs';
+import { forkJoin, map } from 'rxjs';
 
 const createLine = () =>
   new FormGroup({
     productId: new FormControl('', { nonNullable: true, validators: Validators.required }),
-    quantity: new FormControl(1, {
+    orderedQuantity: new FormControl(1, {
       nonNullable: true,
       validators: [Validators.required, Validators.min(1), integerValidator],
     }),
-    unitPrice: new FormControl(0, {
+    unitPurchasePrice: new FormControl(0, {
       nonNullable: true,
       validators: [Validators.required, Validators.min(0), integerValidator],
     }),
@@ -64,7 +64,12 @@ export class PurchaseFormPage {
       forkJoin({
         suppliers: this.api.all<Supplier>(API_PATHS.suppliers),
         products: this.api.all<Product>(API_PATHS.products),
-      }),
+      }).pipe(
+        map(({ suppliers, products }) => ({
+          suppliers: suppliers.filter(({ active }) => active),
+          products: products.filter(({ active }) => active),
+        })),
+      ),
   );
   protected readonly lines = new FormArray([createLine()], Validators.required);
   protected readonly form = new FormGroup(
@@ -74,15 +79,18 @@ export class PurchaseFormPage {
         nonNullable: true,
         validators: Validators.required,
       }),
-      expectedDate: new FormControl<string | null>(null),
+      expectedDeliveryDate: new FormControl<string | null>(null),
+      notes: new FormControl<string | null>(null),
       items: this.lines,
     },
-    dateOrderValidator('orderDate', 'expectedDate'),
+    dateOrderValidator('orderDate', 'expectedDeliveryDate'),
   );
   private readonly value = toSignal(this.lines.valueChanges, { initialValue: this.lines.value });
   protected readonly showErrors = signal(false);
   protected readonly total = computed(() => {
-    const amounts = this.value().map(({ quantity = 0, unitPrice = 0 }) => [unitPrice, quantity] as const);
+    const amounts = this.value().map(
+      ({ orderedQuantity = 0, unitPurchasePrice = 0 }) => [unitPurchasePrice, orderedQuantity] as const,
+    );
     return amounts.flat().every(Number.isSafeInteger)
       ? sumMoney(amounts.map(([price, quantity]) => multiplyMoney(price, quantity)))
       : null;
@@ -99,7 +107,7 @@ export class PurchaseFormPage {
   protected fillPrice(index: number, productId: string): void {
     const price = this.reference.value()?.products.find(({ id }) => id === productId)?.purchasePrice;
     if (price !== undefined) {
-      this.lines.at(index).controls.unitPrice.setValue(price);
+      this.lines.at(index).controls.unitPurchasePrice.setValue(price);
     }
   }
 
@@ -110,11 +118,10 @@ export class PurchaseFormPage {
       return;
     }
     const body = this.form.getRawValue();
-    const saved = await this.submission.send(
-      body,
-      (key) => this.api.post<PurchaseOrder>(API_PATHS.purchaseOrders, body, key),
-      { form: this.form, success: $localize`Saved` },
-    );
+    const saved = await this.submission.send(() => this.api.post<PurchaseOrder>(API_PATHS.purchases, body), {
+      form: this.form,
+      success: $localize`Saved`,
+    });
     if (saved) {
       await this.router.navigate(['..', saved.value.id], { relativeTo: this.route });
     }

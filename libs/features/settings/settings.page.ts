@@ -1,9 +1,10 @@
 import { Component, computed, inject } from '@angular/core';
-import { ReactiveFormsModule } from '@angular/forms';
+import { type FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { API_PATHS } from '@cave/core';
 import { Submission, remoteData } from '@cave/crud';
 import { ResourceApiService } from '@cave/data-access';
+import type { Identifiable } from '@cave/domain';
 import {
   ErrorStateComponent,
   type FieldDef,
@@ -13,20 +14,21 @@ import {
   buildForm,
   readForm,
 } from '@cave/shared';
+import { concat, toArray } from 'rxjs';
 
-const FIELDS: readonly FieldDef[] = [
-  { key: 'shopName', label: $localize`Shop name`, type: 'text', required: true },
-  { key: 'shopAddress', label: $localize`Shop address`, type: 'textarea' },
-  { key: 'shopPhone', label: $localize`Shop phone`, type: 'tel' },
-  { key: 'receiptFooter', label: $localize`Text at the bottom of receipts`, type: 'textarea' },
-  {
-    key: 'defaultReinvestmentBps',
-    label: $localize`Default reinvestment`,
-    type: 'percent',
-    required: true,
-    hint: $localize`Share of profit kept in the business`,
-  },
-];
+interface BusinessSetting extends Identifiable {
+  readonly settingKey: string;
+  readonly settingValue: string | null;
+  readonly description: string | null;
+}
+
+const LABELS: Readonly<Record<string, string>> = {
+  'business.name': $localize`Shop name`,
+  'business.timezone': $localize`Time zone`,
+  'business.currency': $localize`Currency`,
+  'stock.allow_negative': $localize`Allow negative stock`,
+  'payroll.reinvestment_pct': $localize`Default reinvestment`,
+};
 
 @Component({
   selector: 'cdv-settings-page',
@@ -44,8 +46,8 @@ const FIELDS: readonly FieldDef[] = [
     @if (settings.error(); as message) {
       <cdv-error-state [message]="message" (retry)="settings.reload()" />
     } @else if (form(); as group) {
-      <form class="card stack" [formGroup]="group" (ngSubmit)="save()">
-        <cdv-form-fields [fields]="fields" [form]="group" />
+      <form class="card stack" [formGroup]="group" (ngSubmit)="save(group)">
+        <cdv-form-fields [fields]="fields()" [form]="group" />
         <div class="row">
           <span class="spacer"></span>
           <button matButton="filled" type="submit" [disabled]="submission.busy()" i18n>Save</button>
@@ -59,26 +61,48 @@ const FIELDS: readonly FieldDef[] = [
 export class SettingsPage {
   private readonly api = inject(ResourceApiService);
   protected readonly submission = inject(Submission);
-  protected readonly fields = FIELDS;
   protected readonly settings = remoteData(
     () => undefined,
-    () => this.api.get<Record<string, unknown>>(API_PATHS.settings),
+    () => this.api.all<BusinessSetting>(API_PATHS.settings),
+  );
+  /** Whatever the backend declares, by identifier: setting keys contain dots, which forms read as paths. */
+  protected readonly fields = computed<readonly FieldDef[]>(() =>
+    (this.settings.value() ?? []).map(({ id, settingKey, description }) => ({
+      key: id,
+      label: LABELS[settingKey] ?? settingKey,
+      type: 'text',
+      required: true,
+      hint: description ?? undefined,
+    })),
   );
   protected readonly form = computed(() => {
-    const value = this.settings.value();
-    return value ? buildForm(FIELDS, value) : null;
+    const settings = this.settings.value();
+    return settings
+      ? buildForm(this.fields(), Object.fromEntries(settings.map((row) => [row.id, row.settingValue])))
+      : null;
   });
 
-  protected async save(): Promise<void> {
-    const form = this.form();
-    if (!form || form.invalid) {
-      form?.markAllAsTouched();
+  /** The backend saves one setting at a time, so only the changed ones are sent. */
+  protected async save(form: FormGroup): Promise<void> {
+    if (form.invalid) {
+      form.markAllAsTouched();
       return;
     }
-    const body = readForm(FIELDS, form);
-    await this.submission.send(body, (key) => this.api.put(API_PATHS.settings, body, key), {
-      form,
-      success: $localize`Saved`,
-    });
+    const values = readForm(this.fields(), form);
+    const changes = (this.settings.value() ?? []).filter(
+      ({ id, settingValue }) => values[id] !== settingValue,
+    );
+    const saved = await this.submission.send(
+      () =>
+        concat(
+          ...changes.map(({ id, settingKey }) =>
+            this.api.put(`${API_PATHS.settings}/${settingKey}`, { value: values[id] }),
+          ),
+        ).pipe(toArray()),
+      { success: $localize`Saved` },
+    );
+    if (saved) {
+      this.settings.reload();
+    }
   }
 }

@@ -1,16 +1,18 @@
 import type { Routes } from '@angular/router';
-import { API_PATHS, UPLOAD_TYPES } from '@cave/core';
+import { API_PATHS } from '@cave/core';
 import { DATE_RANGE_FILTERS, type ResourceDefinition, resourceRoutes } from '@cave/crud';
 import {
-  type Category,
+  EXPENSE_STATUSES,
   type Expense,
+  type ExpenseCategory,
   PAYMENT_METHODS,
   PERMISSIONS,
   type RecurringExpense,
 } from '@cave/domain';
 import { type FieldDef, codeLabel, dateOrderValidator, statusPresentation } from '@cave/shared';
 
-const permission = PERMISSIONS.financeManage;
+const permission = PERMISSIONS.expenseCreate;
+const settled = ({ status }: Expense) => status === 'PAID' || status === 'CANCELLED';
 const paymentMethods = PAYMENT_METHODS.map((value) => ({ value, label: codeLabel(value) }));
 const categoryField: FieldDef = {
   key: 'categoryId',
@@ -42,24 +44,16 @@ const EXPENSES: ResourceDefinition<Expense> = {
       key: 'status',
       label: $localize`Payment status`,
       type: 'select',
-      options: ['UNPAID', 'OVERDUE', 'PAID'].map((value) => ({
+      options: EXPENSE_STATUSES.map((value) => ({
         value,
         label: statusPresentation(value).label,
       })),
     },
-    {
-      key: 'recurring',
-      label: $localize`Expense type`,
-      type: 'select',
-      options: [
-        { value: 'true', label: $localize`Recurring` },
-        { value: 'false', label: $localize`One-off` },
-      ],
-    },
   ],
   form: {
     createPermission: permission,
-    editable: ({ status }) => status !== 'PAID',
+    // The backend cannot change an expense: a wrong one is cancelled and entered again.
+    updatePermission: null,
     validators: [dateOrderValidator('expenseDate', 'dueDate')],
     fields: [
       { key: 'description', label: $localize`Description`, type: 'text', required: true },
@@ -67,9 +61,7 @@ const EXPENSES: ResourceDefinition<Expense> = {
       { key: 'amount', label: $localize`Amount`, type: 'money', required: true, min: 1 },
       { key: 'expenseDate', label: $localize`Expense date`, type: 'date', required: true },
       { key: 'dueDate', label: $localize`Due date`, type: 'date' },
-      { key: 'paymentMethod', label: $localize`Payment method`, type: 'select', options: paymentMethods },
       { key: 'notes', label: $localize`Notes`, type: 'textarea' },
-      { key: 'attachment', label: $localize`Attachment`, type: 'file', accept: UPLOAD_TYPES.document },
     ],
   },
   sections: [
@@ -82,30 +74,9 @@ const EXPENSES: ResourceDefinition<Expense> = {
         { key: 'expenseDate', label: $localize`Expense date`, format: 'date' },
         { key: 'dueDate', label: $localize`Due date`, format: 'date' },
         { key: 'status', label: $localize`Payment`, format: 'status' },
-        { key: 'attachmentName', label: $localize`Supporting document` },
-        { key: 'notes', label: $localize`Notes` },
-      ],
-    },
-  ],
-  related: [
-    {
-      title: $localize`Payment history`,
-      path: ({ id }) => `${API_PATHS.expenses}/${id}/payments`,
-      columns: [
-        { key: 'paidAt', label: $localize`Date`, format: 'datetime' },
-        { key: 'amount', label: $localize`Amount`, format: 'money' },
         { key: 'paymentMethod', label: $localize`Payment method`, format: 'code' },
-        { key: 'userName', label: $localize`User` },
-      ],
-    },
-    {
-      title: $localize`Audit history`,
-      permission: PERMISSIONS.auditView,
-      path: ({ id }) => `${API_PATHS.expenses}/${id}/audit`,
-      columns: [
-        { key: 'serverTimestamp', label: $localize`Date`, format: 'datetime' },
-        { key: 'userName', label: $localize`User` },
-        { key: 'action', label: $localize`Action`, format: 'code' },
+        { key: 'paymentDate', label: $localize`Paid on`, format: 'datetime' },
+        { key: 'notes', label: $localize`Notes` },
       ],
     },
   ],
@@ -115,8 +86,8 @@ const EXPENSES: ResourceDefinition<Expense> = {
       icon: 'payments',
       path: 'pay',
       permission,
-      visible: ({ status }) => status !== 'PAID',
-      confirm: $localize`Once paid, the expense can no longer be changed.`,
+      visible: (expense) => !settled(expense),
+      confirm: $localize`Once paid, the expense can no longer be cancelled.`,
       fields: [
         {
           key: 'paymentMethod',
@@ -125,13 +96,15 @@ const EXPENSES: ResourceDefinition<Expense> = {
           required: true,
           options: paymentMethods,
         },
-        {
-          key: 'registerId',
-          label: $localize`Cash register`,
-          type: 'select',
-          optionsFrom: { path: API_PATHS.cashRegisters, label: 'name' },
-        },
       ],
+    },
+    {
+      label: $localize`Cancel expense`,
+      icon: 'cancel',
+      path: 'cancel',
+      permission,
+      visible: (expense) => !settled(expense),
+      confirm: $localize`This cannot be undone.`,
     },
   ],
 };
@@ -144,18 +117,19 @@ const RECURRING: ResourceDefinition<RecurringExpense> = {
   columns: [
     { key: 'description', label: $localize`Description` },
     { key: 'categoryName', label: $localize`Category` },
-    { key: 'expectedAmount', label: $localize`Expected amount`, format: 'money' },
+    { key: 'amount', label: $localize`Amount`, format: 'money' },
     { key: 'frequency', label: $localize`Frequency`, format: 'code' },
     { key: 'nextDueDate', label: $localize`Next due`, format: 'date' },
     { key: 'active', label: $localize`Status`, format: 'status' },
   ],
   form: {
     createPermission: permission,
+    updatePermission: null,
     validators: [dateOrderValidator('startDate', 'endDate')],
     fields: [
       { key: 'description', label: $localize`Description`, type: 'text', required: true },
       { ...categoryField, required: true },
-      { key: 'expectedAmount', label: $localize`Expected amount`, type: 'money', required: true, min: 1 },
+      { key: 'amount', label: $localize`Amount`, type: 'money', required: true, min: 1 },
       {
         key: 'frequency',
         label: $localize`Frequency`,
@@ -165,14 +139,13 @@ const RECURRING: ResourceDefinition<RecurringExpense> = {
       },
       { key: 'startDate', label: $localize`Start date`, type: 'date', required: true },
       { key: 'endDate', label: $localize`End date`, type: 'date' },
-      { key: 'active', label: $localize`Active`, type: 'checkbox', defaultValue: true },
     ],
   },
   sections: [
     {
       title: $localize`Schedule`,
       rows: [
-        { key: 'expectedAmount', label: $localize`Expected amount`, format: 'money' },
+        { key: 'amount', label: $localize`Amount`, format: 'money' },
         { key: 'frequency', label: $localize`Frequency`, format: 'code' },
         { key: 'startDate', label: $localize`Start date`, format: 'date' },
         { key: 'endDate', label: $localize`End date`, format: 'date' },
@@ -181,37 +154,53 @@ const RECURRING: ResourceDefinition<RecurringExpense> = {
       ],
     },
   ],
-  related: [
+  actions: [
     {
-      title: $localize`Generated expenses`,
-      path: ({ id }) => `${API_PATHS.recurringExpenses}/${id}/expenses`,
-      columns: EXPENSES.columns,
+      label: $localize`Deactivate`,
+      icon: 'pause',
+      path: 'status',
+      method: 'patch',
+      permission,
+      visible: ({ active }) => active,
+      confirm: $localize`This expense is no longer expected.`,
+    },
+    {
+      label: $localize`Activate`,
+      icon: 'play_arrow',
+      path: 'status',
+      method: 'patch',
+      permission,
+      visible: ({ active }) => !active,
+      confirm: $localize`This expense is expected again.`,
     },
   ],
 };
 
-const EXPENSE_CATEGORIES: ResourceDefinition<Category> = {
+const EXPENSE_CATEGORIES: ResourceDefinition<ExpenseCategory> = {
   endpoint: API_PATHS.expenseCategories,
   title: $localize`Expense categories`,
   singular: $localize`expense category`,
-  heading: ({ name }) => name,
   columns: [
     { key: 'name', label: $localize`Name` },
+    { key: 'expenseType', label: $localize`Type`, format: 'code' },
+    { key: 'description', label: $localize`Description` },
     { key: 'active', label: $localize`Status`, format: 'status' },
   ],
   form: {
     createPermission: permission,
+    updatePermission: null,
     fields: [
       { key: 'name', label: $localize`Name`, type: 'text', required: true },
-      { key: 'active', label: $localize`Active`, type: 'checkbox', defaultValue: true },
+      {
+        key: 'expenseType',
+        label: $localize`Type`,
+        type: 'select',
+        required: true,
+        options: ['FIXED', 'VARIABLE', 'EXCEPTIONAL'].map((value) => ({ value, label: codeLabel(value) })),
+      },
+      { key: 'description', label: $localize`Description`, type: 'textarea' },
     ],
   },
-  sections: [
-    {
-      title: $localize`General information`,
-      rows: [{ key: 'active', label: $localize`Status`, format: 'status' }],
-    },
-  ],
 };
 
 export default [

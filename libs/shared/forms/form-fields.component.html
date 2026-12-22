@@ -5,14 +5,6 @@
       @case ('checkbox') {
         <mat-checkbox [formControlName]="field.key">{{ field.label }}</mat-checkbox>
       }
-      @case ('file') {
-        <cdv-file-upload
-          class="wide"
-          [label]="field.label"
-          [accept]="field.accept ?? []"
-          [formControlName]="field.key"
-        />
-      }
       @case ('textarea') {
         <mat-form-field class="wide">
           <mat-label>{{ field.label }}</mat-label>
@@ -32,6 +24,9 @@
               <mat-option [value]="option.value">{{ option.label }}</mat-option>
             }
           </mat-select>
+          @if (field.hint) {
+            <mat-hint>{{ field.hint }}</mat-hint>
+          }
           <mat-error>{{ errorMessage(control.errors) }}</mat-error>
         </mat-form-field>
       }

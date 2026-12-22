@@ -1,67 +1,86 @@
-# API contract expected by the frontend
+# The backend API, as the frontend uses it
 
-The specification names the endpoints but not their payloads. This is what the frontend assumes; the mock
-server in `tools/mock-api` implements it. Check it against the Spring Boot API and adapt either side.
+Written from the source code of the Spring Boot backend and checked against a running copy of it. The demo server in
+`tools/mock-api` answers the same way. When the backend changes, change this file, the frontend and the demo server
+together.
 
-Paths are relative to `/api/v1` and listed in `API_PATHS` (`libs/core/configuration/constants.ts`). Types are
-in `libs/domain/models`.
+Paths are relative to `/api/v1` and listed in `API_PATHS` (`libs/core/configuration/constants.ts`).
 
-## Conventions
+## Format
 
-- **Identifiers** are strings. Sales and inventories receive a UUID from the device.
-- **Amounts** are JSON integers in Ariary. **Percentages** are basis points.
-- **Lists** accept `page` (from 0), `size`, `sort=field,asc|desc`, `search`, `from`, `to` and the filters
-  of the screen, and answer `{ "content": [...], "totalElements": 42 }`.
-- **Errors** answer `{ "code", "message", "fieldErrors": { "sku": "Already used" } }` with status 400/422
-  (validation), 401, 403, 404 or 409 (business conflict). `message` is shown to users, except for 5xx.
-- **`Idempotency-Key`** accompanies every POST and PUT. The frontend repeats a request with the same key
-  after a connection failure, so the backend must apply a key only once.
-- **`X-Correlation-Id`** accompanies every request.
-- **Actions** are `POST /{resource}/{id}/{action}`: `activate`, `deactivate`, `pay`, `cancel`, `close`,
-  `approve`, `validate`, `revoke`, `receptions`.
-- **Files** are sent as `{ "fileName", "contentType", "contentBase64" }`, 5 MB at most.
-- Fields the user may not see, such as `purchasePrice` without `COST_VIEW`, must be omitted by the backend.
+| Backend                                                          | Application           | Converted in                                            |
+| ---------------------------------------------------------------- | --------------------- | ------------------------------------------------------- |
+| `{ "success": true, "data": …, "timestamp": … }`                 | The content of `data` | `libs/core/network/wire-format.ts`                      |
+| Numeric identifiers                                              | Strings               | same                                                    |
+| Date-times without a zone, in the server's local time            | UTC instants          | same, with `serverUtcOffset` (`+03:00`) in `app-config` |
+| Decimal amounts                                                  | Whole Ariary          | `libs/data-access/api/adapters.ts`                      |
+| Percentages (`25`)                                               | Basis points (`2500`) | same                                                    |
+| Identifiers of related records only                              | Names as well         | `reference-names.service.ts`                            |
+| `{ "success": false, "error": { "code", "message", "details" }}` | `AppError`            | `libs/core/network/app-error.ts`                        |
+
+If the backend runs in another time zone, `serverUtcOffset` must follow, or every time shown is wrong.
+
+- **Lists** accept `page` and `size` (200 at most) and nothing else. Searching, filtering and sorting are therefore
+  done by the frontend, which loads all the rows it needs, 10 000 at most. Categories, roles, expense categories, cash
+  registers, partners, settings and price histories are plain arrays.
+- **Updates** ignore `null` and absent fields. The frontend sends the changed fields only.
+- **Missing or expired token**: status 403 with an empty body. A refused permission is 403 with a body.
+- **Unknown path**: status 500.
+- **Writes are not idempotent**, except sales. The frontend never repeats one by itself, and says so when an answer is
+  lost.
 
 ## Authentication
 
-| Request                                                                                     | Answer                                |
-| ------------------------------------------------------------------------------------------- | ------------------------------------- |
-| `POST auth/login` `{ username, password, deviceId, rememberDevice, refreshTokenTransport }` | `{ accessToken }`                     |
-| `POST auth/refresh` `{ deviceId, refreshToken }`                                            | `{ accessToken }`                     |
-| `POST auth/logout` `{ refreshToken }`                                                       | 204                                   |
-| `GET auth/me`                                                                               | `UserProfile`, with its `permissions` |
+`POST auth/login` and `POST auth/refresh` answer `{ accessToken, refreshToken, permissions, … }`. A refresh token works
+once. `POST auth/logout` revokes all the tokens of the user.
 
-With `refreshTokenTransport: "cookie"` (web) the refresh token is an `HttpOnly; Secure; SameSite=Strict`
-cookie. With `"body"` (native) it is returned as `refreshToken`. Refresh tokens rotate on every use.
+The refresh token arrives in the body, not in an `HttpOnly` cookie. On the web it is kept in memory only, so **reloading
+the page asks for the password again**. The mobile application keeps it in the Keychain or Keystore. For people who
+remember the device it is also stored encrypted with a key derived from their password, so that work done offline can be
+sent on reconnection.
 
-A 401 with code `DEVICE_REVOKED` or `USER_DISABLED` also erases offline access on the device.
+Permission codes are in `libs/domain/business-rules/permissions.ts`. Reading employees and users requires
+`USER_MANAGE`: without it, names appear as `#12`, and managers cannot prepare a salary payment.
 
-Permission codes are listed in `libs/domain/business-rules/permissions.ts`.
+## Sales and inventories made on a device
 
-Native applications call the API from `https://localhost` (Android) and `capacitor://localhost` (iOS); CORS
-must allow both.
+`sync/push` **must not be used**: it answers `SUCCESS` without recording anything. The queue is sent through the
+ordinary endpoints, one operation at a time (`sync-api.service.ts`):
 
-## Synchronization
+- **Sale**: `POST sales` with its `operationUuid`, then `POST payments`. If the answer was lost, the repeated sale is
+  refused with `DUPLICATE_OPERATION`; the frontend then finds the recorded one and adds the payment only if it is
+  missing.
+- **Inventory**: `POST inventories` with the local identifier in `notes`, `POST …/items`, then `POST …/start`. An
+  interrupted attempt is recognised by that note and continued.
 
-`POST sync/push` receives `{ deviceId, operations: [{ operationUuid, operationType, entityType, entityId,
-payload, clientTimestamp }] }`, 25 operations at most, and answers one acknowledgment per operation:
+| Outcome                                       | On the device                                  |
+| --------------------------------------------- | ---------------------------------------------- |
+| Recorded, or already recorded                 | Removed from the queue                         |
+| 409, `INACTIVE_PRODUCT`, or a refused payment | Kept for a retry or a manager's decision       |
+| Other 4xx                                     | Kept, marked as failed                         |
+| 500                                           | Sent again, five times at most                 |
+| No answer, 502, 503, 504, session ended       | Kept as it is, sent again at the next occasion |
 
-| `outcome`   | Meaning                                          | On the device                            |
-| ----------- | ------------------------------------------------ | ---------------------------------------- |
-| `APPLIED`   | Recorded; `reference` is the official number     | Removed from the queue                   |
-| `DUPLICATE` | This UUID was already applied                    | Same as `APPLIED`                        |
-| `CONFLICT`  | Refused for a business reason given in `message` | Kept for a retry or a manager's decision |
-| `REJECTED`  | Invalid                                          | Kept, marked as failed                   |
-| `RETRY`     | Temporary problem                                | Sent again, five times at most           |
+The backend sets the prices itself. When its total differs from the amount collected, the sale is kept and a warning is
+shown.
 
-`operationType` is `SALE_CREATE` or `INVENTORY_SUBMIT`. The backend takes the user from the token, never from
-the payload.
+There is no change feed either: the catalogue is compared with the local copy, and stock follows the movements recorded
+since the last run (`catalogue-api.service.ts`).
 
-`GET sync/pull?cursor=` answers `SyncChanges`: products and categories changed since the cursor, deleted
-identifiers, the next cursor and `hasMore`.
+## Calculated by the frontend
 
-## Reports
+The dashboard endpoint leaves several indicators at zero and reports are not all available, so both are calculated from
+sales, expenses and salary payments (`libs/domain/business-rules/finance.ts`).
 
-`GET reports/{id}?from&to` answers `{ columns, rows }`. `POST reports/{id}/exports` `{ format, from, to }`
-starts an export; the frontend polls `GET reports/exports/{exportId}` until `READY`, then downloads
-`GET reports/exports/{exportId}/file`. Report identifiers are in `libs/features/reports/report-catalogue.ts`.
+## Not available, therefore absent from the application
+
+Product images and attachments, device management, notifications sent by the server, manager remuneration, PDF and Excel
+exports, editing an expense, listing the contributions of partners.
+
+## Known limits of the backend
+
+- Cash transactions and audit logs are never written. The expected balance of a cash session is its opening balance.
+- Validating an inventory replaces stock with the counted quantity, even for products sold since the count.
+- Purchase prices are sent to everyone who can read products; the frontend only hides them.
+- A deactivated user keeps access until their tokens expire, and can renew them.
+- CORS does not allow the mobile applications (`https://localhost`, `capacitor://localhost`).

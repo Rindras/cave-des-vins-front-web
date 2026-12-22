@@ -6,7 +6,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { API_PATHS, Clock } from '@cave/core';
 import { Submission, remoteData } from '@cave/crud';
 import { ResourceApiService } from '@cave/data-access';
-import { type SalaryConfiguration, type SalaryPayment, netSalary } from '@cave/domain';
+import { PAYMENT_METHODS, type SalaryPayment, type SalaryRecord, netSalary } from '@cave/domain';
 import {
   ConfirmService,
   ErrorStateComponent,
@@ -17,6 +17,7 @@ import {
   PageHeaderComponent,
   StatCardComponent,
   buildForm,
+  codeLabel,
   readForm,
 } from '@cave/shared';
 
@@ -25,6 +26,14 @@ const FIELDS: readonly FieldDef[] = [
   { key: 'period', label: $localize`Payroll period`, type: 'month', required: true },
   { key: 'bonuses', label: $localize`Bonuses`, type: 'money', required: true, defaultValue: 0 },
   { key: 'deductions', label: $localize`Deductions`, type: 'money', required: true, defaultValue: 0 },
+  {
+    key: 'paymentMethod',
+    label: $localize`Payment method`,
+    type: 'select',
+    required: true,
+    options: PAYMENT_METHODS.map((value) => ({ value, label: codeLabel(value) })),
+  },
+  { key: 'notes', label: $localize`Notes`, type: 'textarea' },
 ];
 
 @Component({
@@ -44,7 +53,7 @@ const FIELDS: readonly FieldDef[] = [
     @if (salaries.error(); as message) {
       <cdv-error-state [message]="message" (retry)="salaries.reload()" />
     } @else if (salaries.value()) {
-      <form class="card stack" [formGroup]="form" (ngSubmit)="pay()">
+      <form class="card stack" [formGroup]="form" (ngSubmit)="save()">
         <cdv-form-fields [fields]="fields" [form]="form" [options]="options()" />
         @if (net(); as amounts) {
           <div class="stat-grid">
@@ -83,7 +92,7 @@ export class SalaryPaymentPage {
   /** Current salary of each employee. */
   protected readonly salaries = remoteData(
     () => undefined,
-    () => this.api.all<SalaryConfiguration>(API_PATHS.salaries),
+    () => this.api.all<SalaryRecord>(API_PATHS.salaryRecords),
   );
   protected readonly options = computed(() => ({
     employeeId: (this.salaries.value() ?? []).map(({ employeeId, employeeName }) => ({
@@ -101,25 +110,24 @@ export class SalaryPaymentPage {
     return { base, net: netSalary(base, bonuses as number, deductions as number) };
   });
 
-  protected async pay(): Promise<void> {
+  protected async save(): Promise<void> {
     const amounts = this.net();
     if (this.form.invalid || !amounts) {
       this.form.markAllAsTouched();
       return;
     }
     const confirmed = await this.confirm.ask({
-      title: $localize`Confirm payment`,
-      message: $localize`Pay a net amount of ${this.formatter.money(amounts.net)}:amount:?`,
-      confirmLabel: $localize`Pay`,
+      title: $localize`Prepare payment`,
+      message: $localize`Prepare a net payment of ${this.formatter.money(amounts.net)}:amount:? It is recorded as paid once you confirm it on the next screen.`,
+      confirmLabel: $localize`Prepare`,
     });
     if (!confirmed) {
       return;
     }
     const body = readForm(FIELDS, this.form);
     const saved = await this.submission.send(
-      body,
-      (key) => this.api.post<SalaryPayment>(API_PATHS.salaryPayments, body, key),
-      { form: this.form, success: $localize`Payment recorded` },
+      () => this.api.post<SalaryPayment>(API_PATHS.salaryPayments, body),
+      { form: this.form, success: $localize`Saved` },
     );
     if (saved) {
       await this.router.navigate(['..', saved.value.id], { relativeTo: this.route });

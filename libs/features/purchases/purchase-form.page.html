@@ -20,7 +20,11 @@
       </mat-form-field>
       <mat-form-field floatLabel="always">
         <mat-label i18n>Expected delivery</mat-label>
-        <input matInput type="date" formControlName="expectedDate" />
+        <input matInput type="date" formControlName="expectedDeliveryDate" />
+      </mat-form-field>
+      <mat-form-field>
+        <mat-label i18n>Notes</mat-label>
+        <input matInput formControlName="notes" />
       </mat-form-field>
     </section>
 
@@ -38,11 +42,11 @@
           </mat-form-field>
           <mat-form-field subscriptSizing="dynamic">
             <mat-label i18n>Quantity</mat-label>
-            <input matInput type="number" min="1" inputmode="numeric" formControlName="quantity" />
+            <input matInput type="number" min="1" inputmode="numeric" formControlName="orderedQuantity" />
           </mat-form-field>
           <mat-form-field subscriptSizing="dynamic">
             <mat-label i18n>Unit price</mat-label>
-            <input matInput type="number" min="0" inputmode="numeric" formControlName="unitPrice" />
+            <input matInput type="number" min="0" inputmode="numeric" formControlName="unitPurchasePrice" />
           </mat-form-field>
           <button
             matIconButton

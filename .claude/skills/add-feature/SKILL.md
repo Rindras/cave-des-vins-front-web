@@ -36,17 +36,18 @@ formats in `libs/shared/utilities/formatter.service.ts`. Read those before inven
 7. **New status codes**: add label and colour to `libs/shared/utilities/labels.ts`; otherwise it
    shows as a grey, untranslated version of the code.
 8. **Demo backend**: see below.
-9. **Contract**: record any new endpoint, payload or action in `docs/api-contract.md`.
-10. **Tests**, then the `check-changes` skill.
+9. **Format**: if the backend's fields differ from the model, or only carry identifiers, add an entry to
+   `ADAPTERS` in `libs/data-access/api/adapters.ts`. Never convert in the feature.
+10. **Contract**: record any new endpoint, payload or action in `docs/api-contract.md`.
+11. **Tests**, then the `check-changes` skill.
 
 ## Demo backend (`tools/mock-api`)
 
-- Add an array to the object returned by `seed()` in `data.mjs`, keyed by the exact API path. That alone
-  gives list, read, create and update.
-- In `server.mjs`, add the path to `MANAGE` (and to `READ` if reading needs a different permission).
-  **Without an entry in `MANAGE` the endpoint accepts any signed-in user.**
-- `CREATE` computes server-side fields (names, totals, status), `ACTIONS` holds `'<path>/<verb>'`, and
-  `related()` serves the tables on a details page. An unknown related table answers an empty list, not an error.
+- Add an array to the object returned by `seed()` in `data.mjs`, in the backend's own format (numeric identifiers,
+  local date-times).
+- Add one line per endpoint to `ROUTES` in `server.mjs`: method and path, required authority, what it does.
+  `null` as authority accepts any signed-in user.
+- Copy the behaviour of the real backend, limits included. An endpoint that only exists here hides a failure.
 
 ## Rules that are easy to break
 
@@ -56,10 +57,10 @@ formats in `libs/shared/utilities/formatter.service.ts`. Read those before inven
   converts, so do not multiply by 100 again.
 - Use `Clock` for the current time and business dates, not `new Date()`. The shop timezone is
   `Indian/Antananarivo`; the `Africa/Antananarivo` written in the spec is invalid and throws.
-- Every POST and PUT goes through `Submission`, provided **by the component** (`providers: [Submission]`), and
-  passes the key it is given to `ResourceApiService`. That key prevents double payments.
-- Cost and margin fields need `permission: PERMISSIONS.costView`. Hiding is only presentation: the backend
-  must omit them too.
+- Every write goes through `Submission`, provided **by the component** (`providers: [Submission]`). The backend
+  applies a repeated request twice, so never retry one automatically.
+- A field `permission` only hides: the backend sends the value anyway. Copy the permission of the purchase price in
+  `products.routes.ts` for costs and margins.
 - User-visible text uses `$localize` in TypeScript and `i18n` in templates.
 - Components are standalone and rely on signals (the app has no zone.js): state changed outside a signal does
   not refresh the screen. Do not subscribe manually when `remoteData` or `toSignal` will do.

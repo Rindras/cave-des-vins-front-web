@@ -51,7 +51,7 @@ export class InventoryCountStore {
     const item = this.state()?.items.find(({ barcode, sku }) => barcode === wanted || sku === wanted);
     if (item) {
       this.filter.set('ALL');
-      this.term.set(item.sku);
+      this.term.set(item.sku ?? item.productName);
     }
     return Boolean(item);
   }
@@ -76,5 +76,5 @@ function matchesFilter(item: InventoryItem, filter: CountFilter): boolean {
 }
 
 function matchesTerm({ productName, sku, barcode }: InventoryItem, term: string): boolean {
-  return !term || `${productName} ${sku} ${barcode ?? ''}`.toLowerCase().includes(term);
+  return !term || `${productName} ${sku ?? ''} ${barcode ?? ''}`.toLowerCase().includes(term);
 }

@@ -37,7 +37,13 @@
         <cdv-status-badge [status]="operation.status" />
         @if (canRetry(operation)) {
           <button matButton="outlined" type="button" (click)="queue.retry(operation)" i18n>Retry</button>
-          <button *cdvCan="permissions.syncResolve" matButton type="button" (click)="discard(operation)" i18n>
+          <button
+            *cdvCan="discardPermission(operation)"
+            matButton
+            type="button"
+            (click)="discard(operation)"
+            i18n
+          >
             Give up
           </button>
         }

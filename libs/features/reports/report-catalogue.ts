@@ -1,18 +1,34 @@
 import { PERMISSIONS, type Permission } from '@cave/domain';
 
+export type ReportId =
+  | 'sales-daily'
+  | 'sales-monthly'
+  | 'sales-by-product'
+  | 'sales-by-category'
+  | 'sales-by-cashier'
+  | 'sales-by-payment-method'
+  | 'stock-current'
+  | 'stock-low'
+  | 'stock-movements'
+  | 'stock-valuation'
+  | 'inventory-discrepancies'
+  | 'operating-result'
+  | 'expenses-by-category'
+  | 'payroll'
+  | 'profit-distribution';
+
 export interface ReportGroup {
   readonly label: string;
   readonly permission: Permission;
-  readonly reports: readonly { readonly id: string; readonly label: string }[];
+  readonly reports: readonly { readonly id: ReportId; readonly label: string }[];
 }
 
 export const REPORT_GROUPS: readonly ReportGroup[] = [
   {
     label: $localize`Sales`,
-    permission: PERMISSIONS.reportView,
+    permission: PERMISSIONS.saleCreate,
     reports: [
       { id: 'sales-daily', label: $localize`Daily sales` },
-      { id: 'sales-weekly', label: $localize`Weekly sales` },
       { id: 'sales-monthly', label: $localize`Monthly sales` },
       { id: 'sales-by-product', label: $localize`Sales by product` },
       { id: 'sales-by-category', label: $localize`Sales by category` },
@@ -27,23 +43,30 @@ export const REPORT_GROUPS: readonly ReportGroup[] = [
       { id: 'stock-current', label: $localize`Current stock` },
       { id: 'stock-low', label: $localize`Low-stock products` },
       { id: 'stock-movements', label: $localize`Stock movements` },
-      { id: 'inventory-discrepancies', label: $localize`Inventory discrepancies` },
       { id: 'stock-valuation', label: $localize`Stock valuation` },
     ],
   },
   {
+    label: $localize`Inventory`,
+    permission: PERMISSIONS.inventoryManage,
+    reports: [{ id: 'inventory-discrepancies', label: $localize`Inventory discrepancies` }],
+  },
+  {
     label: $localize`Finance`,
-    permission: PERMISSIONS.financeManage,
+    permission: PERMISSIONS.expenseView,
     reports: [
-      { id: 'revenue', label: $localize`Revenue` },
-      { id: 'cost-of-goods-sold', label: $localize`Cost of goods sold` },
-      { id: 'gross-margin', label: $localize`Gross margin` },
-      { id: 'expenses-by-category', label: $localize`Expenses by category` },
-      { id: 'payroll', label: $localize`Payroll` },
-      { id: 'manager-remuneration', label: $localize`Manager remuneration` },
       { id: 'operating-result', label: $localize`Operating result` },
-      { id: 'cash-flow', label: $localize`Cash flow` },
-      { id: 'profit-distribution', label: $localize`Profit distribution` },
+      { id: 'expenses-by-category', label: $localize`Expenses by category` },
     ],
+  },
+  {
+    label: $localize`Payroll`,
+    permission: PERMISSIONS.payrollManage,
+    reports: [{ id: 'payroll', label: $localize`Payroll` }],
+  },
+  {
+    label: $localize`Partnership`,
+    permission: PERMISSIONS.partnershipManage,
+    reports: [{ id: 'profit-distribution', label: $localize`Profit distribution` }],
   },
 ];

@@ -65,6 +65,7 @@ export class FakeLifecycle extends AppLifecycle {
 }
 
 export class MemoryTokenVault extends RefreshTokenVault {
+  readonly persistent = false;
   token: string | null = null;
   read(): Promise<string | null> {
     return Promise.resolve(this.token);

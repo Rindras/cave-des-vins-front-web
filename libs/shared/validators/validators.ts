@@ -17,16 +17,6 @@ export function dateOrderValidator(startKey: string, endKey: string): ValidatorF
   };
 }
 
-/** Client-side check for quick feedback; the backend must inspect the real content. */
-export function fileError(file: File, types: readonly string[], maxBytes: number): string | null {
-  if (!types.includes(file.type)) {
-    return $localize`This type of file is not accepted.`;
-  }
-  return file.size > maxBytes
-    ? $localize`The file is too large (maximum ${Math.floor(maxBytes / 1024 / 1024)}:size: MB).`
-    : null;
-}
-
 export function errorMessage(errors: ValidationErrors | null): string {
   if (!errors) {
     return '';

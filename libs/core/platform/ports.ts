@@ -13,6 +13,8 @@ export abstract class AppLifecycle {
 }
 
 export abstract class RefreshTokenVault {
+  /** Whether the token survives a restart of the application. */
+  abstract readonly persistent: boolean;
   abstract read(): Promise<string | null>;
   abstract write(token: string | null): Promise<void>;
 }

@@ -37,13 +37,21 @@ export class BrowserLifecycle extends AppLifecycle {
   }
 }
 
-/** The refresh token lives in an HttpOnly cookie that scripts cannot read. */
+/**
+ * The backend returns the refresh token in the response body, not in an HttpOnly cookie. Browser
+ * storage is readable by any script on the page, so the token stays in memory: reloading the page
+ * ends the session.
+ */
 @Injectable()
-export class CookieRefreshTokenVault extends RefreshTokenVault {
-  read(): Promise<null> {
-    return Promise.resolve(null);
+export class MemoryRefreshTokenVault extends RefreshTokenVault {
+  readonly persistent = false;
+  private token: string | null = null;
+
+  read(): Promise<string | null> {
+    return Promise.resolve(this.token);
   }
-  write(): Promise<void> {
+  write(token: string | null): Promise<void> {
+    this.token = token;
     return Promise.resolve();
   }
 }

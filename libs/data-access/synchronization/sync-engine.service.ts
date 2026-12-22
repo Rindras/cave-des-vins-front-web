@@ -1,10 +1,8 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import {
-  DeviceService,
   LocalDatabase,
   METADATA_KEYS,
   NetworkMonitor,
-  SYNC_BATCH_SIZE,
   SYNC_MAX_RETRIES,
   Clock,
   SessionStore,
@@ -15,17 +13,18 @@ import type {
   PendingOperation,
   SaleItem,
   SyncAcknowledgment,
-  SyncChanges,
   SyncState,
   UtcTimestamp,
 } from '@cave/domain';
-import { Subject, firstValueFrom } from 'rxjs';
+import { Subject } from 'rxjs';
+import { CatalogueApiService } from './catalogue-api.service';
 import { OperationQueueService } from './operation-queue.service';
 import { SyncApiService } from './sync-api.service';
 
 export interface SyncEvent {
-  readonly type: 'completed' | 'failed' | 'conflict';
+  readonly type: 'completed' | 'failed' | 'conflict' | 'warning';
   readonly pushed: number;
+  readonly message?: string;
 }
 
 const LOCK_NAME = 'cave-des-vins-sync';
@@ -34,13 +33,13 @@ const LOCK_NAME = 'cave-des-vins-sync';
 @Injectable({ providedIn: 'root' })
 export class SyncEngineService {
   private readonly api = inject(SyncApiService);
+  private readonly catalogue = inject(CatalogueApiService);
   private readonly queue = inject(OperationQueueService);
   private readonly database = inject(LocalDatabase);
   private readonly products = this.database.repository('products');
   private readonly metadata = this.database.repository('metadata');
   private readonly network = inject(NetworkMonitor);
   private readonly session = inject(SessionStore);
-  private readonly device = inject(DeviceService);
   private readonly clock = inject(Clock);
 
   private readonly running = signal(false);
@@ -118,25 +117,20 @@ export class SyncEngineService {
   }
 
   private async push(): Promise<number> {
-    const deviceId = await this.device.id();
     let applied = 0;
     // The snapshot is taken once, so an operation answered with RETRY waits for the next run.
-    const operations = this.sendable(await this.queue.reload());
-    for (let start = 0; start < operations.length; start += SYNC_BATCH_SIZE) {
-      const batch = operations.slice(start, start + SYNC_BATCH_SIZE);
-      await this.queue.commit(batch.map((operation) => putOperation({ ...operation, status: 'PROCESSING' })));
-      let acknowledgments: readonly SyncAcknowledgment[];
+    for (const operation of this.sendable(await this.queue.reload())) {
+      await this.queue.commit([putOperation({ ...operation, status: 'PROCESSING' })]);
+      let acknowledgment: SyncAcknowledgment;
       try {
-        acknowledgments = await firstValueFrom(this.api.push(deviceId, batch));
+        acknowledgment = await this.api.push(operation);
       } catch (error) {
-        // Unknown outcome: keep the same UUIDs so that a repeat is recognised as a duplicate.
+        // Unknown outcome: keep the same UUID so that a repeat is recognised as a duplicate.
         const { message } = toAppError(error);
-        await this.queue.commit(
-          batch.map((operation) => putOperation({ ...operation, status: 'PENDING', lastError: message })),
-        );
+        await this.queue.commit([putOperation({ ...operation, status: 'PENDING', lastError: message })]);
         throw error;
       }
-      applied += await this.acknowledge(batch, acknowledgments);
+      applied += await this.acknowledge(operation, acknowledgment);
     }
     return applied;
   }
@@ -153,46 +147,37 @@ export class SyncEngineService {
     );
   }
 
-  private async acknowledge(
-    batch: readonly PendingOperation[],
-    acknowledgments: readonly SyncAcknowledgment[],
-  ): Promise<number> {
-    const byUuid = new Map(acknowledgments.map((ack) => [ack.operationUuid, ack]));
-    let applied = 0;
-    for (const operation of batch) {
-      const ack = byUuid.get(operation.operationUuid);
-      if (ack?.outcome === 'APPLIED' || ack?.outcome === 'DUPLICATE') {
-        await this.queue.commit(await this.appliedWrites(operation, ack));
-        applied++;
-      } else {
-        await this.queue.commit(await this.rejectedWrites(operation, ack));
-      }
+  private async acknowledge(operation: PendingOperation, ack: SyncAcknowledgment): Promise<number> {
+    const applied = ack.outcome === 'APPLIED' || ack.outcome === 'DUPLICATE';
+    await this.queue.commit(
+      await (applied ? this.appliedWrites(operation, ack) : this.rejectedWrites(operation, ack)),
+    );
+    if (applied && ack.message) {
+      this.eventStream.next({ type: 'warning', pushed: 1, message: `${ack.reference}: ${ack.message}` });
     }
-    return applied;
+    return Number(applied);
   }
 
   private async appliedWrites(operation: PendingOperation, ack: SyncAcknowledgment): Promise<LocalWrite[]> {
     return [
       { store: 'operations', type: 'delete', id: operation.id },
-      ...(await this.queue.entityStatus(operation, 'SYNCED', ack.reference)),
+      ...(await this.queue.entityStatus(operation, 'SYNCED', ack)),
       ...(await this.stockWrites(operation)),
     ];
   }
 
-  private async rejectedWrites(operation: PendingOperation, ack?: SyncAcknowledgment): Promise<LocalWrite[]> {
+  private async rejectedWrites(operation: PendingOperation, ack: SyncAcknowledgment): Promise<LocalWrite[]> {
     const retryCount = operation.retryCount + 1;
-    const temporary = !ack || ack.outcome === 'RETRY';
-    const status = temporary
-      ? retryCount >= SYNC_MAX_RETRIES
-        ? 'FAILED'
-        : 'PENDING'
-      : ack.outcome === 'CONFLICT'
+    const status =
+      ack.outcome === 'CONFLICT'
         ? 'CONFLICT'
-        : 'FAILED';
-    const lastError = ack?.message ?? $localize`The server did not process this operation.`;
+        : ack.outcome === 'RETRY' && retryCount < SYNC_MAX_RETRIES
+          ? 'PENDING'
+          : 'FAILED';
+    const lastError = ack.message ?? $localize`The server did not process this operation.`;
     return [
       putOperation({ ...operation, status, retryCount, lastError }),
-      ...(await this.queue.entityStatus(operation, status)),
+      ...(await this.queue.entityStatus(operation, status, ack)),
     ];
   }
 
@@ -216,20 +201,24 @@ export class SyncEngineService {
   }
 
   private async pull(): Promise<void> {
-    let cursor = ((await this.metadata.getById(METADATA_KEYS.syncCursor))?.value as string) ?? null;
-    let changes: SyncChanges;
-    do {
-      changes = await firstValueFrom(this.api.pull(cursor));
-      cursor = changes.cursor;
-      // The cursor is saved with its data: an interrupted pull resumes without a gap.
-      await this.database.commit([
-        ...changes.products.map((value): LocalWrite => ({ store: 'products', type: 'put', value })),
-        ...changes.categories.map((value): LocalWrite => ({ store: 'categories', type: 'put', value })),
-        ...changes.deletedProductIds.map((id): LocalWrite => ({ store: 'products', type: 'delete', id })),
-        ...changes.deletedCategoryIds.map((id): LocalWrite => ({ store: 'categories', type: 'delete', id })),
-        { store: 'metadata', type: 'put', value: { id: METADATA_KEYS.syncCursor, value: cursor } },
-      ]);
-    } while (changes.hasMore);
+    const [cursor, products, categories] = await Promise.all([
+      this.metadata.getById(METADATA_KEYS.stockCursor),
+      this.products.getAll(),
+      this.database.repository('categories').getAll(),
+    ]);
+    const changes = await this.catalogue.changes({
+      cursor: (cursor?.value as string | undefined) ?? null,
+      products,
+      categories,
+    });
+    // The cursor is saved with its data: an interrupted run resumes without a gap.
+    await this.database.commit([
+      ...changes.products.map((value): LocalWrite => ({ store: 'products', type: 'put', value })),
+      ...changes.categories.map((value): LocalWrite => ({ store: 'categories', type: 'put', value })),
+      ...changes.deletedProductIds.map((id): LocalWrite => ({ store: 'products', type: 'delete', id })),
+      ...changes.deletedCategoryIds.map((id): LocalWrite => ({ store: 'categories', type: 'delete', id })),
+      { store: 'metadata', type: 'put', value: { id: METADATA_KEYS.stockCursor, value: changes.cursor } },
+    ]);
   }
 }
 

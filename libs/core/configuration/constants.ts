@@ -3,59 +3,54 @@ export const API_PATHS = {
   login: 'auth/login',
   refresh: 'auth/refresh',
   logout: 'auth/logout',
-  me: 'auth/me',
-  dashboard: 'dashboard',
+  me: 'users/me',
   products: 'products',
   categories: 'categories',
   sales: 'sales',
+  payments: 'payments',
   stock: 'stock',
   stockMovements: 'stock/movements',
+  stockAdjustments: 'stock/adjustments',
   inventories: 'inventories',
   suppliers: 'suppliers',
-  purchaseOrders: 'purchase-orders',
+  purchases: 'purchases',
   employees: 'employees',
-  financeSummary: 'finance/summary',
   expenses: 'expenses',
   expenseCategories: 'expense-categories',
   recurringExpenses: 'recurring-expenses',
-  payrollSummary: 'payroll/summary',
-  salaries: 'payroll/salaries',
-  salaryPayments: 'payroll/payments',
-  managerRemuneration: 'payroll/manager-remuneration',
-  cashRegisters: 'cash/registers',
-  cashSessions: 'cash/sessions',
+  salaryPayments: 'payroll',
+  salaryRecords: 'payroll/salary-records',
+  cashRegisters: 'cash-registers',
+  cashSessions: 'cash-sessions',
+  openCashSession: 'cash-sessions/open',
   transactions: 'cash/transactions',
   partners: 'partners',
-  contributions: 'capital-contributions',
   distributions: 'profit-distributions',
-  reports: 'reports',
   auditLogs: 'audit-logs',
   users: 'users',
   roles: 'roles',
-  devices: 'devices',
   settings: 'settings',
-  notifications: 'notifications',
-  syncPush: 'sync/push',
-  syncPull: 'sync/pull',
 } as const;
 
 export const HEADERS = {
   correlationId: 'X-Correlation-Id',
-  idempotencyKey: 'Idempotency-Key',
 } as const;
 
 export const METADATA_KEYS = {
   deviceId: 'device-id',
-  syncCursor: 'sync-cursor',
+  stockCursor: 'stock-cursor',
   lastSync: 'last-sync',
   offlineEnvelopes: 'offline-envelopes',
 } as const;
 
+/** Without a limit, a server that accepts connections but never answers would block the app. */
+export const REQUEST_TIMEOUT_MS = 60_000;
+/** Shorter: starting the app and falling back to offline sign-in both wait for these requests. */
+export const AUTH_TIMEOUT_MS = 10_000;
+
 export const PAGE_SIZES = [20, 50, 100] as const;
-export const SYNC_BATCH_SIZE = 25;
+/** Largest page the backend accepts. */
+export const API_MAX_PAGE_SIZE = 200;
+/** Beyond this, a list is refused with a clear message rather than silently shortened. */
+export const API_MAX_ROWS = 10_000;
 export const SYNC_MAX_RETRIES = 5;
-export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
-export const UPLOAD_TYPES = {
-  image: ['image/jpeg', 'image/png', 'image/webp'],
-  document: ['application/pdf', 'image/jpeg', 'image/png'],
-} as const;

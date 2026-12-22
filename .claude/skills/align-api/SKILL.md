@@ -5,8 +5,11 @@ description: Connect this frontend to the real Spring Boot API or fix a mismatch
 
 # Align with the backend
 
-`docs/api-contract.md` is what the frontend **assumes**. It was written without seeing the backend, so do not present it
-as the truth. Evidence is the backend's code, its OpenAPI file or a real response. If there is none, ask for it.
+`docs/api-contract.md` describes how the backend really behaves, checked against its code. The backend may have changed
+since. Evidence is its code, its OpenAPI file or a real response. If there is none, ask for it.
+
+Do not sign in to the user's running API or write to it without their agreement: start a separate copy with an empty
+in-memory database.
 
 ## Process
 
@@ -19,30 +22,34 @@ as the truth. Evidence is the backend's code, its OpenAPI file or a real respons
 
 ## Where things live
 
-| Difference                                | Change                                                                                   |
-| ----------------------------------------- | ---------------------------------------------------------------------------------------- |
-| Path                                      | `API_PATHS` in `libs/core/configuration/constants.ts`                                    |
-| Page format, sorting or filter parameters | `libs/data-access/api/resource-api.service.ts`, one place for every list                 |
-| Error body or status meaning              | `libs/core/network/app-error.ts`                                                         |
-| Headers, token refresh                    | `libs/core/network/interceptors.ts`, `libs/core/auth`                                    |
-| Permission codes                          | Values in `libs/domain/business-rules/permissions.ts`                                    |
-| Record fields                             | `libs/domain/models`, then the features that use them                                    |
-| Synchronization                           | `libs/data-access/synchronization`; use the `add-offline-operation` skill                |
-| Report identifiers                        | `libs/features/reports/report-catalogue.ts`                                              |
-| API address                               | `apps/{web,mobile}/src/environments`; the mobile ones are `example.invalid` placeholders |
+| Difference                                        | Change                                                                                   |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Path                                              | `API_PATHS` in `libs/core/configuration/constants.ts`                                    |
+| Envelope, identifiers, date-times                 | `libs/core/network/wire-format.ts`                                                       |
+| Field names, amounts, body of a write, sort order | One entry of `ADAPTERS` in `libs/data-access/api/adapters.ts`                            |
+| Page format, sorting or filter parameters         | `api-client.service.ts` and `local-query.ts` in `libs/data-access/api`                   |
+| Error body or status meaning                      | `libs/core/network/app-error.ts`                                                         |
+| Headers, token refresh                            | `libs/core/network/interceptors.ts`, `libs/core/auth`                                    |
+| Permission codes                                  | Values in `libs/domain/business-rules/permissions.ts`                                    |
+| Record fields                                     | `libs/domain/models`, then the features that use them                                    |
+| Synchronization                                   | `libs/data-access/synchronization`; use the `add-offline-operation` skill                |
+| Report identifiers                                | `libs/features/reports/report-catalogue.ts`                                              |
+| API address                                       | `apps/{web,mobile}/src/environments`; the mobile ones are `example.invalid` placeholders |
 
 If the backend's shape differs a lot from the models, convert it in `libs/data-access`. Do not spread backend names
 through the features.
 
-## The backend must provide
+## Worth asking of the backend
 
-- Each `Idempotency-Key` and each `operationUuid` applied only once, even when a request is repeated after a lost answer.
-- One acknowledgment per synchronized operation, with a business refusal as `CONFLICT` and not as an HTTP error for the
-  whole batch.
-- Permission checks on every endpoint, with cost fields omitted when the user lacks `COST_VIEW`. The frontend only hides.
-- Money as whole Ariary and percentages as basis points. Check this with a real value: a wrong scale looks plausible.
-- On the web, the refresh token only in an `HttpOnly` cookie. Never move it into JavaScript storage to work around a
-  cookie or CORS problem.
+The frontend works around these; when one is fixed, remove the workaround (`docs/api-contract.md` lists them all).
+
+- `sync/push` recording operations, and payments accepting an identifier so that a repeated one is applied once.
+- The refresh token in an `HttpOnly` cookie on the web. Never move it into JavaScript storage to avoid the new sign-in.
+- 401 instead of an empty 403 for an expired token.
+- Purchase prices omitted for people who may not see them. The frontend only hides.
+- Search, sort and date parameters on lists, before the shop reaches 10 000 records of a kind.
 - CORS for `https://localhost` (Android) and `capacitor://localhost` (iOS).
+
+Check amounts and percentages with a real value after any change: a wrong scale looks plausible.
 
 Do not commit real addresses with credentials, tokens or customer data, and do not put them in the demo data.

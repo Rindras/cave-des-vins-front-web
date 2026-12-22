@@ -44,7 +44,7 @@ import {
               </tr>
             </thead>
             <tbody>
-              @for (item of outstanding(); track item.productId) {
+              @for (item of outstanding(); track item.id) {
                 <tr>
                   <td>{{ item.productName }}</td>
                   <td class="numeric">{{ item.remaining }}</td>
@@ -56,7 +56,7 @@ import {
                         min="0"
                         [max]="item.remaining"
                         inputmode="numeric"
-                        [formControlName]="item.productId"
+                        [formControlName]="item.id"
                         [attr.aria-label]="item.productName"
                       />
                     </mat-form-field>
@@ -88,19 +88,19 @@ export class ReceptionPage {
   protected readonly submission = inject(Submission);
 
   protected readonly order = remoteData(this.id, (id) =>
-    this.api.get<PurchaseOrder>(`${API_PATHS.purchaseOrders}/${id}`),
+    this.api.get<PurchaseOrder>(`${API_PATHS.purchases}/${id}`),
   );
   protected readonly outstanding = computed(() =>
     (this.order.value()?.items ?? [])
-      .map((item) => ({ ...item, remaining: item.quantity - item.receivedQuantity }))
+      .map((item) => ({ ...item, remaining: item.orderedQuantity - item.receivedQuantity }))
       .filter(({ remaining }) => remaining > 0),
   );
   protected readonly form = computed(
     () =>
       new FormGroup(
         Object.fromEntries(
-          this.outstanding().map(({ productId, remaining }) => [
-            productId,
+          this.outstanding().map(({ id, remaining }) => [
+            id,
             new FormControl(remaining, {
               nonNullable: true,
               validators: [
@@ -122,11 +122,13 @@ export class ReceptionPage {
       return;
     }
     const items = Object.entries(form.getRawValue())
-      .map(([productId, quantity]) => ({ productId, quantity: Number(quantity) }))
-      .filter(({ quantity }) => quantity > 0);
-    const body = { items };
-    const path = `${API_PATHS.purchaseOrders}/${this.id()}/receptions`;
-    const saved = await this.submission.send(body, (key) => this.api.post(path, body, key), {
+      .map(([itemId, quantity]) => ({ itemId, receivedQuantity: Number(quantity) }))
+      .filter(({ receivedQuantity }) => receivedQuantity > 0);
+    if (items.length === 0) {
+      return;
+    }
+    const path = `${API_PATHS.purchases}/${this.id()}/receive`;
+    const saved = await this.submission.send(() => this.api.post(path, { items }), {
       success: $localize`Reception recorded`,
     });
     if (saved) {

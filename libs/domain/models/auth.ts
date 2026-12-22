@@ -17,13 +17,16 @@ export interface Credentials {
 
 export interface TokenResponse {
   readonly accessToken: string;
-  /** Only returned to native clients; browsers receive an HttpOnly cookie instead. */
-  readonly refreshToken?: string;
+  /** Usable once: each refresh returns a new one. */
+  readonly refreshToken: string;
+  readonly permissions: readonly Permission[];
 }
 
 /** Plaintext of the encrypted offline envelope. */
 export interface OfflineGrant {
   readonly profile: UserProfile;
+  /** Lets a session opened offline continue online; absent when the platform keeps it itself. */
+  readonly refreshToken?: string;
   readonly deviceId: string;
   readonly verifiedAt: UtcTimestamp;
   readonly expiresAt: UtcTimestamp;

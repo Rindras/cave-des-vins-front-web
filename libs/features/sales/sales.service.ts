@@ -1,6 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { AppError, Clock, LocalDatabase, SessionStore } from '@cave/core';
-import { OperationQueueService } from '@cave/data-access';
+import { OperationQueueService, PROVISIONAL_PREFIX } from '@cave/data-access';
 import {
   type CartLine,
   PERMISSIONS,
@@ -35,7 +35,7 @@ export class SalesService {
     const id = this.clock.uuid();
     const sale: Sale = {
       id,
-      saleNumber: `TMP-${id.slice(0, 8).toUpperCase()}`,
+      saleNumber: `${PROVISIONAL_PREFIX}${id.slice(0, 8).toUpperCase()}`,
       createdAt: this.clock.now(),
       businessDate: this.clock.today(),
       cashierId: user.id,

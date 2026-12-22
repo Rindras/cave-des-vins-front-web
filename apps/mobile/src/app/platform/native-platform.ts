@@ -35,6 +35,8 @@ export class NativeLifecycle extends AppLifecycle {
 /** Keychain on iOS, Keystore on Android. */
 @Injectable()
 export class SecureRefreshTokenVault extends RefreshTokenVault {
+  readonly persistent = true;
+
   read(): Promise<string | null> {
     return SecureStorage.getItem(REFRESH_TOKEN_KEY);
   }

@@ -1,6 +1,15 @@
 import { API_PATHS } from '@cave/core';
 import { type ResourceDefinition, resourceRoutes } from '@cave/crud';
-import { type Device, PERMISSIONS, type UserAccount } from '@cave/domain';
+import { PERMISSIONS, type UserAccount } from '@cave/domain';
+import type { FieldDef } from '@cave/shared';
+
+const ROLES: FieldDef = {
+  key: 'roleNames',
+  label: $localize`Roles`,
+  type: 'multiselect',
+  required: true,
+  optionsFrom: { path: API_PATHS.roles, label: 'name', value: 'name' },
+};
 
 const USERS: ResourceDefinition<UserAccount> = {
   endpoint: API_PATHS.users,
@@ -8,37 +17,35 @@ const USERS: ResourceDefinition<UserAccount> = {
   singular: $localize`user`,
   searchable: true,
   defaultSort: 'username,asc',
-  heading: ({ fullName }) => fullName,
+  heading: ({ username }) => username,
   columns: [
     { key: 'username', label: $localize`Username`, sortable: true },
-    { key: 'fullName', label: $localize`Full name`, sortable: true },
     { key: 'email', label: $localize`Email` },
     { key: 'roles', label: $localize`Roles`, format: 'list' },
+    { key: 'lastLoginAt', label: $localize`Last sign-in`, format: 'datetime', sortable: true },
     { key: 'active', label: $localize`Status`, format: 'status' },
   ],
   form: {
     createPermission: PERMISSIONS.userManage,
     fields: [
-      { key: 'username', label: $localize`Username`, type: 'text', required: true, minLength: 3 },
-      { key: 'fullName', label: $localize`Full name`, type: 'text', required: true },
-      { key: 'email', label: $localize`Email`, type: 'email', required: true },
+      { key: 'username', label: $localize`Username`, type: 'text', required: true, createOnly: true },
+      { key: 'email', label: $localize`Email`, type: 'email', unique: true },
+      {
+        key: 'employeeId',
+        label: $localize`Employee`,
+        type: 'select',
+        optionsFrom: { path: API_PATHS.employees, label: 'fullName' },
+      },
       {
         key: 'password',
         label: $localize`Password`,
         type: 'password',
         required: true,
-        minLength: 12,
+        minLength: 8,
         createOnly: true,
-        hint: $localize`At least 12 characters`,
+        hint: $localize`At least 8 characters`,
       },
-      {
-        key: 'roles',
-        label: $localize`Roles`,
-        type: 'multiselect',
-        required: true,
-        optionsFrom: { path: API_PATHS.roles, label: 'name' },
-      },
-      { key: 'active', label: $localize`Active`, type: 'checkbox', defaultValue: true },
+      { ...ROLES, createOnly: true },
     ],
   },
   sections: [
@@ -47,26 +54,29 @@ const USERS: ResourceDefinition<UserAccount> = {
       rows: [
         { key: 'username', label: $localize`Username` },
         { key: 'email', label: $localize`Email` },
+        { key: 'employeeName', label: $localize`Employee` },
         { key: 'roles', label: $localize`Roles`, format: 'list' },
+        { key: 'lastLoginAt', label: $localize`Last sign-in`, format: 'datetime' },
         { key: 'active', label: $localize`Status`, format: 'status' },
-      ],
-    },
-  ],
-  related: [
-    {
-      title: $localize`Devices`,
-      path: ({ id }) => `${API_PATHS.users}/${id}/devices`,
-      columns: [
-        { key: 'name', label: $localize`Device` },
-        { key: 'lastSeenAt', label: $localize`Last seen`, format: 'datetime' },
       ],
     },
   ],
   actions: [
     {
+      label: $localize`Change roles`,
+      icon: 'admin_panel_settings',
+      path: 'roles',
+      method: 'put',
+      permission: PERMISSIONS.userManage,
+      confirm: $localize`The chosen roles replace the current ones, from the next time this person signs in.`,
+      fields: [ROLES],
+    },
+    {
       label: $localize`Deactivate`,
       icon: 'person_off',
-      path: 'deactivate',
+      path: 'status',
+      method: 'patch',
+      body: { active: false },
       permission: PERMISSIONS.userManage,
       visible: ({ active }) => active,
       confirm: $localize`This person will no longer be able to sign in.`,
@@ -74,7 +84,9 @@ const USERS: ResourceDefinition<UserAccount> = {
     {
       label: $localize`Activate`,
       icon: 'person',
-      path: 'activate',
+      path: 'status',
+      method: 'patch',
+      body: { active: true },
       permission: PERMISSIONS.userManage,
       visible: ({ active }) => !active,
       confirm: $localize`This person will be able to sign in again.`,
@@ -82,42 +94,4 @@ const USERS: ResourceDefinition<UserAccount> = {
   ],
 };
 
-const DEVICES: ResourceDefinition<Device> = {
-  endpoint: API_PATHS.devices,
-  title: $localize`Devices`,
-  singular: $localize`device`,
-  searchable: true,
-  heading: ({ name }) => name,
-  columns: [
-    { key: 'name', label: $localize`Device` },
-    { key: 'userName', label: $localize`User` },
-    { key: 'lastSeenAt', label: $localize`Last seen`, format: 'datetime' },
-    { key: 'access', label: $localize`Access`, format: 'status', value: ({ revoked }) => !revoked },
-  ],
-  sections: [
-    {
-      title: $localize`Device`,
-      rows: [
-        { key: 'id', label: $localize`Device ID` },
-        { key: 'userName', label: $localize`User` },
-        { key: 'lastSeenAt', label: $localize`Last seen`, format: 'datetime' },
-        { key: 'access', label: $localize`Access`, format: 'status', value: ({ revoked }) => !revoked },
-      ],
-    },
-  ],
-  actions: [
-    {
-      label: $localize`Revoke access`,
-      icon: 'block',
-      path: 'revoke',
-      permission: PERMISSIONS.userManage,
-      visible: ({ revoked }) => !revoked,
-      confirm: $localize`This device will be signed out the next time it connects.`,
-    },
-  ],
-};
-
-export default [
-  { path: 'devices', children: resourceRoutes(DEVICES) },
-  { path: '', children: resourceRoutes(USERS) },
-];
+export default resourceRoutes(USERS);

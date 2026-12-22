@@ -21,6 +21,7 @@ const SUBMITTED: ResourceDefinition<InventorySession> = {
   title: $localize`Submitted inventories`,
   singular: $localize`inventory`,
   defaultSort: 'createdAt,desc',
+  affectsCatalogue: true,
   heading: ({ inventoryNumber }) => inventoryNumber,
   columns: [
     { key: 'inventoryNumber', label: $localize`Number` },
@@ -48,7 +49,6 @@ const SUBMITTED: ResourceDefinition<InventorySession> = {
       rows: ({ items }) => items.map((item) => ({ ...item, id: item.productId })),
       columns: [
         { key: 'productName', label: $localize`Product` },
-        { key: 'sku', label: $localize`SKU` },
         { key: 'theoreticalQuantity', label: $localize`Expected`, format: 'number' },
         { key: 'physicalQuantity', label: $localize`Counted`, format: 'number' },
         {
@@ -65,9 +65,17 @@ const SUBMITTED: ResourceDefinition<InventorySession> = {
       label: $localize`Validate inventory`,
       icon: 'task_alt',
       path: 'validate',
-      permission: PERMISSIONS.inventoryValidate,
+      permission: PERMISSIONS.inventoryManage,
       visible: ({ status }) => status === 'SUBMITTED',
-      confirm: $localize`Stock will be adjusted to the counted quantities. This cannot be undone.`,
+      confirm: $localize`Stock is replaced by the counted quantities, even for products sold or received since the count: check that nothing moved in between. This cannot be undone.`,
+    },
+    {
+      label: $localize`Cancel inventory`,
+      icon: 'cancel',
+      path: 'cancel',
+      permission: PERMISSIONS.inventoryManage,
+      visible: ({ status }) => status === 'DRAFT' || status === 'SUBMITTED',
+      confirm: $localize`Stock stays as it is, and the count is abandoned.`,
     },
   ],
 };

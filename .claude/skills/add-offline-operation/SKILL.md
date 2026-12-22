@@ -35,8 +35,8 @@ _everything else_ as an inventory:
 - `sync-engine.service.ts`: `stockWrites`, if it changes stock. Also `libs/domain/business-rules/stock.ts`
   for the pending effect.
 - `libs/shared/utilities/labels.ts`: name shown on the synchronization page.
-- `tools/mock-api/server.mjs`: `applyOperation`. Unknown types answer `REJECTED`. `POST sync/push` also requires
-  `SALE_CREATE` for the whole batch, which is wrong for a user who may only do the new operation.
+- `sync-api.service.ts`: how it is sent. The backend's `sync/push` records nothing, so use the ordinary endpoints, and
+  make every step safe to repeat: look for what an interrupted attempt left before creating anything.
 - `docs/api-contract.md`: type, payload and possible refusals.
 
 Then write the feature service like `libs/features/inventory/inventory.service.ts`: check input, build the record

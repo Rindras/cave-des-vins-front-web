@@ -54,11 +54,6 @@ th {
   }
 }
 
-img {
-  object-fit: cover;
-  border-radius: 6px;
-}
-
 @include bp.below-tablet {
   thead {
     display: none;

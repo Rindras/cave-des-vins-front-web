@@ -1,26 +1,25 @@
 import type { Routes } from '@angular/router';
-import { API_PATHS } from '@cave/core';
+import { API_PATHS, requirePermission } from '@cave/core';
 import { DATE_RANGE_FILTERS, type ResourceDefinition, resourceRoutes } from '@cave/crud';
-import { PERMISSIONS, type PurchaseOrder } from '@cave/domain';
+import { PERMISSIONS, PURCHASE_ORDER_STATUSES, type PurchaseOrder } from '@cave/domain';
 import { statusPresentation } from '@cave/shared';
 
-const permission = PERMISSIONS.purchaseManage;
-const receivable = ({ status }: PurchaseOrder) => status === 'ORDERED' || status === 'PARTIALLY_RECEIVED';
+const receivable = ({ status }: PurchaseOrder) => status === 'CONFIRMED' || status === 'PARTIALLY_RECEIVED';
 
 const PURCHASES: ResourceDefinition<PurchaseOrder> = {
-  endpoint: API_PATHS.purchaseOrders,
+  endpoint: API_PATHS.purchases,
   title: $localize`Purchase orders`,
   singular: $localize`purchase order`,
   searchable: true,
   defaultSort: 'orderDate,desc',
-  createLink: { route: 'new', permission },
+  createLink: { route: 'new', permission: PERMISSIONS.productCreate },
   heading: ({ orderNumber }) => orderNumber,
   columns: [
     { key: 'orderNumber', label: $localize`Number`, sortable: true },
     { key: 'supplierName', label: $localize`Supplier` },
     { key: 'orderDate', label: $localize`Order date`, format: 'date', sortable: true },
-    { key: 'expectedDate', label: $localize`Expected delivery`, format: 'date' },
-    { key: 'total', label: $localize`Total`, format: 'money' },
+    { key: 'expectedDeliveryDate', label: $localize`Expected delivery`, format: 'date' },
+    { key: 'totalAmount', label: $localize`Total`, format: 'money' },
     { key: 'status', label: $localize`Status`, format: 'status' },
   ],
   filters: [
@@ -29,7 +28,7 @@ const PURCHASES: ResourceDefinition<PurchaseOrder> = {
       key: 'status',
       label: $localize`Status`,
       type: 'select',
-      options: ['ORDERED', 'PARTIALLY_RECEIVED', 'RECEIVED', 'CANCELLED'].map((value) => ({
+      options: PURCHASE_ORDER_STATUSES.map((value) => ({
         value,
         label: statusPresentation(value).label,
       })),
@@ -41,21 +40,23 @@ const PURCHASES: ResourceDefinition<PurchaseOrder> = {
       rows: [
         { key: 'supplierName', label: $localize`Supplier` },
         { key: 'orderDate', label: $localize`Order date`, format: 'date' },
-        { key: 'expectedDate', label: $localize`Expected delivery`, format: 'date' },
-        { key: 'total', label: $localize`Total`, format: 'money' },
+        { key: 'expectedDeliveryDate', label: $localize`Expected delivery`, format: 'date' },
+        { key: 'totalAmount', label: $localize`Total`, format: 'money' },
         { key: 'status', label: $localize`Status`, format: 'status' },
+        { key: 'notes', label: $localize`Notes` },
       ],
     },
   ],
   related: [
     {
       title: $localize`Products`,
-      rows: ({ items }) => items.map((item) => ({ ...item, id: item.productId })),
+      rows: ({ items }) => items,
       columns: [
         { key: 'productName', label: $localize`Product` },
-        { key: 'quantity', label: $localize`Ordered`, format: 'number' },
+        { key: 'orderedQuantity', label: $localize`Ordered`, format: 'number' },
         { key: 'receivedQuantity', label: $localize`Received`, format: 'number' },
-        { key: 'unitPrice', label: $localize`Unit price`, format: 'money' },
+        { key: 'unitPurchasePrice', label: $localize`Unit price`, format: 'money' },
+        { key: 'totalAmount', label: $localize`Total`, format: 'money' },
       ],
     },
   ],
@@ -64,8 +65,26 @@ const PURCHASES: ResourceDefinition<PurchaseOrder> = {
       label: $localize`Receive merchandise`,
       icon: 'inventory',
       route: 'receive',
-      permission,
+      permission: PERMISSIONS.stockAdjust,
       visible: receivable,
+    },
+  ],
+  actions: [
+    {
+      label: $localize`Confirm order`,
+      icon: 'task_alt',
+      path: 'confirm',
+      permission: PERMISSIONS.productCreate,
+      visible: ({ status }) => status === 'DRAFT',
+      confirm: $localize`The merchandise can be received once the order is confirmed.`,
+    },
+    {
+      label: $localize`Cancel order`,
+      icon: 'cancel',
+      path: 'cancel',
+      permission: PERMISSIONS.productUpdate,
+      visible: ({ status }) => status === 'DRAFT' || status === 'CONFIRMED',
+      confirm: $localize`This cannot be undone.`,
     },
   ],
 };
@@ -73,11 +92,13 @@ const PURCHASES: ResourceDefinition<PurchaseOrder> = {
 export default resourceRoutes(PURCHASES, [
   {
     path: 'new',
+    canMatch: [requirePermission(PERMISSIONS.productCreate)],
     title: $localize`New purchase order`,
     loadComponent: () => import('./purchase-form.page').then((module) => module.PurchaseFormPage),
   },
   {
     path: ':id/receive',
+    canMatch: [requirePermission(PERMISSIONS.stockAdjust)],
     title: $localize`Receive merchandise`,
     loadComponent: () => import('./reception.page').then((module) => module.ReceptionPage),
   },

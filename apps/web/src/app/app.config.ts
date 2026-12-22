@@ -5,8 +5,8 @@ import {
   BarcodeScanner,
   BrowserLifecycle,
   BrowserNetworkMonitor,
-  CookieRefreshTokenVault,
   LocalDatabase,
+  MemoryRefreshTokenVault,
   NetworkMonitor,
   RefreshTokenVault,
   UnsupportedBarcodeScanner,
@@ -28,7 +28,7 @@ export const appConfig: ApplicationConfig = {
     { provide: LocalDatabase, useClass: IndexedDbDatabase },
     { provide: NetworkMonitor, useClass: BrowserNetworkMonitor },
     { provide: AppLifecycle, useClass: BrowserLifecycle },
-    { provide: RefreshTokenVault, useClass: CookieRefreshTokenVault },
+    { provide: RefreshTokenVault, useClass: MemoryRefreshTokenVault },
     { provide: BarcodeScanner, useClass: UnsupportedBarcodeScanner },
   ],
 };

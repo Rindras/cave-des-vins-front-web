@@ -11,12 +11,13 @@ export interface Supplier extends Identifiable {
   readonly active: boolean;
 }
 
-export interface PurchaseOrderItem {
+export interface PurchaseOrderItem extends Identifiable {
   readonly productId: string;
   readonly productName: string;
-  readonly quantity: number;
+  readonly orderedQuantity: number;
   readonly receivedQuantity: number;
-  readonly unitPrice: Money;
+  readonly unitPurchasePrice: Money;
+  readonly totalAmount: Money;
 }
 
 export interface PurchaseOrder extends Identifiable {
@@ -24,8 +25,9 @@ export interface PurchaseOrder extends Identifiable {
   readonly supplierId: string;
   readonly supplierName: string;
   readonly orderDate: BusinessDate;
-  readonly expectedDate?: BusinessDate;
+  readonly expectedDeliveryDate?: BusinessDate;
   readonly items: readonly PurchaseOrderItem[];
-  readonly total: Money;
+  readonly totalAmount: Money;
+  readonly notes?: string;
   readonly status: PurchaseOrderStatus;
 }

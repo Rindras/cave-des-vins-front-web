@@ -3,7 +3,7 @@ import { RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { SessionStore, toAppError } from '@cave/core';
-import { ResourceApiService } from '@cave/data-access';
+import { ResourceApiService, SyncEngineService } from '@cave/data-access';
 import type { Identifiable } from '@cave/domain';
 import {
   ConfirmService,
@@ -54,6 +54,7 @@ export class ResourceDetailsPage {
   private readonly session = inject(SessionStore);
   private readonly confirm = inject(ConfirmService);
   private readonly references = inject(ReferenceDataService);
+  private readonly sync = inject(SyncEngineService);
   protected readonly submission = inject(Submission);
 
   protected readonly record = signal<Identifiable | null>(null);
@@ -115,21 +116,26 @@ export class ResourceDetailsPage {
   protected async runAction(action: ResourceAction<Identifiable>): Promise<void> {
     const fields = action.fields ?? [];
     const options = await this.references.optionsFor(fields).catch(() => ({}));
-    const body = await this.confirm.ask({
+    const answer = await this.confirm.ask({
       title: action.label,
       message: action.confirm,
       confirmLabel: action.label,
       fields,
       options,
     });
-    if (!body) {
+    if (!answer) {
       return;
     }
-    const path = `${this.definition().endpoint}/${this.id()}/${action.path}`;
-    const done = await this.submission.send({ path, body }, (key) => this.api.post(path, body, key), {
+    const { endpoint, affectsCatalogue } = this.definition();
+    const path = `${endpoint}/${this.id()}/${action.path}`;
+    const body = { ...action.body, ...answer };
+    const done = await this.submission.send(() => this.api[action.method ?? 'post'](path, body), {
       success: $localize`Done`,
     });
     if (done) {
+      if (affectsCatalogue) {
+        await this.sync.run();
+      }
       await this.load();
     }
   }

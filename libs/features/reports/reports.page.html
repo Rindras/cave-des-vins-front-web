@@ -1,12 +1,10 @@
 <cdv-page-header heading="Reports" i18n-heading>
-  @for (format of formats; track format) {
-    <button
-      matButton="outlined"
-      type="button"
-      [disabled]="exporting() || !report.value()"
-      (click)="export(format)"
-    >
-      <mat-icon>download</mat-icon>{{ format.toUpperCase() }}
+  @if (shown(); as data) {
+    <button matButton="outlined" type="button" (click)="print()">
+      <mat-icon>print</mat-icon><ng-container i18n>Print</ng-container>
+    </button>
+    <button matButton="outlined" type="button" (click)="export(data)">
+      <mat-icon>download</mat-icon>CSV
     </button>
   }
 </cdv-page-header>
@@ -28,10 +26,10 @@
     <cdv-date-range-picker [(range)]="range" />
   </div>
 
-  <section class="card">
+  <section class="card print-area">
     @if (report.error(); as message) {
       <cdv-error-state [message]="message" (retry)="report.reload()" />
-    } @else if (report.value(); as data) {
+    } @else if (shown(); as data) {
       @if (data.rows.length > 0) {
         <div class="table-scroll">
           <table class="plain-table">

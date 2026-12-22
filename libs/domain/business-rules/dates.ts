@@ -14,6 +14,13 @@ export function toBusinessDate(instant: Date, timeZone: string): BusinessDate {
   return `${part('year')}-${part('month')}-${part('day')}`;
 }
 
+/** First and last day of a `YYYY-MM` month. */
+export function monthRange(month: string): DateRange {
+  const [year, number] = month.split('-').map(Number);
+  const last = new Date(Date.UTC(year, number, 0)).getUTCDate();
+  return { from: `${month}-01`, to: `${month}-${String(last).padStart(2, '0')}` };
+}
+
 /** Period to date, ending today. Weeks start on Monday. */
 export function presetRange(preset: Exclude<PeriodPreset, 'CUSTOM'>, today: BusinessDate): DateRange {
   switch (preset) {

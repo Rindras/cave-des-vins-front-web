@@ -1,6 +1,9 @@
 import {
+  type Expense,
   type Partner,
   type PendingOperation,
+  type Sale,
+  type SalaryPayment,
   addProduct,
   assertMoney,
   cartTotal,
@@ -13,6 +16,7 @@ import {
   settle,
   shareOf,
   stockStatus,
+  summarizeFinances,
   summarizeInventory,
   toBusinessDate,
 } from '@cave/domain';
@@ -60,7 +64,7 @@ describe('cart', () => {
       remaining: 6_000,
       settled: false,
     });
-    expect(settle(10_000, { method: 'CARD', amountReceived: 15_000 }).settled).toBe(false);
+    expect(settle(10_000, { method: 'BANK_CARD', amountReceived: 15_000 }).settled).toBe(false);
   });
 });
 
@@ -109,7 +113,6 @@ describe('finance', () => {
     id,
     name: id,
     ownershipBps,
-    totalContributions: 0,
     active: true,
   });
 
@@ -144,5 +147,44 @@ describe('business dates', () => {
     expect(presetRange('WEEK', '2026-03-01')).toEqual({ from: '2026-02-23', to: '2026-03-01' });
     expect(presetRange('MONTH', '2026-03-15').from).toBe('2026-03-01');
     expect(presetRange('YEAR', '2026-03-15').from).toBe('2026-01-01');
+  });
+});
+
+describe('financial summary', () => {
+  const sale = (total: number, unitCost: number, changes: Partial<Sale> = {}) =>
+    ({
+      total,
+      status: 'COMPLETED',
+      businessDate: '2026-03-10',
+      items: [{ quantity: 2, unitCost }],
+      ...changes,
+    }) as unknown as Sale;
+  const expense = (amount: number, status: string) =>
+    ({ amount, status, expenseDate: '2026-03-05' }) as unknown as Expense;
+  const salary = (netAmount: number, status: string, paymentDate?: string) =>
+    ({ netAmount, status, paymentDate }) as unknown as SalaryPayment;
+
+  it('counts valid records of the period only', () => {
+    const records = {
+      sales: [
+        sale(10_000, 3_000),
+        sale(5_001, 1_000),
+        sale(9_999, 1, { status: 'CANCELLED' }),
+        sale(9_999, 1, { businessDate: '2026-04-01' }),
+      ],
+      expenses: [expense(1_000, 'PAID'), expense(500, 'PENDING'), expense(9_999, 'CANCELLED')],
+      salaryPayments: [salary(2_000, 'PAID', '2026-03-31'), salary(9_999, 'PENDING')],
+    };
+    expect(summarizeFinances(records, { from: '2026-03-01', to: '2026-03-31' })).toEqual({
+      revenue: 15_001,
+      salesCount: 2,
+      averageSale: 7_501,
+      costOfGoodsSold: 8_000,
+      grossMargin: 7_001,
+      expenses: 1_500,
+      unpaidExpenses: 500,
+      salaries: 2_000,
+      operatingResult: 3_501,
+    });
   });
 });

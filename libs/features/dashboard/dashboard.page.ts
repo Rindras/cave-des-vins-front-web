@@ -49,7 +49,7 @@ export class DashboardPage {
 
   protected readonly greeting = computed(() => $localize`Hello ${this.session.user()?.fullName ?? ''}:name:`);
   protected readonly showIndicators = computed(
-    () => this.session.can(PERMISSIONS.dashboardView) && this.session.mode() === 'online',
+    () => this.session.can(PERMISSIONS.reportView) && this.session.mode() === 'online',
   );
   protected readonly availableProducts = computed(
     () => this.catalogue.products().filter(({ availableStock }) => availableStock > 0).length,

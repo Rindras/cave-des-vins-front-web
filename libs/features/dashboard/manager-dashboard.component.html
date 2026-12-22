@@ -1,8 +1,8 @@
 <div class="stack">
   <cdv-date-range-picker [(range)]="range" />
-  @if (summary.error(); as message) {
-    <cdv-error-state [message]="message" (retry)="summary.reload()" />
-  } @else if (summary.value()) {
+  @if (records.error(); as message) {
+    <cdv-error-state [message]="message" (retry)="records.reload()" />
+  } @else if (records.value()) {
     @for (group of groups(); track group.title) {
       <h2>{{ group.title }}</h2>
       <div class="stat-grid">

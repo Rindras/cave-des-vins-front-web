@@ -10,6 +10,11 @@ interface Envelope {
   readonly data: number[];
 }
 
+interface Sealing {
+  readonly salt: number[];
+  readonly key: CryptoKey;
+}
+
 type Envelopes = Readonly<Record<string, Envelope>>;
 
 const PBKDF2_ITERATIONS = 600_000;
@@ -21,6 +26,10 @@ const HOUR_MS = 3_600_000;
  * After an online login the user's profile is sealed with AES-GCM under a key derived from their
  * password. Opening it offline therefore needs that same password, and editing the stored bytes
  * (for example to become another user) fails authentication instead of changing the identity.
+ *
+ * In a browser the refresh token is sealed with it, so that work done offline can be sent once the
+ * connection is back without asking for the password again. The key stays in memory only, and
+ * cannot be exported.
  */
 @Injectable({ providedIn: 'root' })
 export class OfflineVaultService {
@@ -28,40 +37,67 @@ export class OfflineVaultService {
   private readonly config = inject(APP_CONFIG);
   private readonly clock = inject(Clock);
   private readonly device = inject(DeviceService);
+  private current: { readonly name: string; readonly sealing: Sealing; readonly grant: OfflineGrant } | null =
+    null;
 
   async available(): Promise<boolean> {
     return Object.keys(await this.load()).length > 0;
   }
 
-  async seal(credentials: Credentials, profile: UserProfile): Promise<void> {
+  async seal(credentials: Credentials, profile: UserProfile, refreshToken?: string): Promise<void> {
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const key = await deriveKey(credentials.password, salt);
+    await this.write(normalize(credentials.username), { salt: [...salt], key }, profile, refreshToken);
+  }
+
+  /** The server has just confirmed the open session again: replaces its token and its expiry. */
+  async renew(refreshToken?: string): Promise<void> {
+    if (this.current) {
+      const { name, sealing, grant } = this.current;
+      await this.write(name, sealing, grant.profile, refreshToken);
+    }
+  }
+
+  /** Forgets the key. What is stored stays readable with the password. */
+  close(): void {
+    this.current = null;
+  }
+
+  private async write(
+    name: string,
+    sealing: Sealing,
+    profile: UserProfile,
+    refreshToken?: string,
+  ): Promise<void> {
     const verifiedAt = this.clock.now();
     const grant: OfflineGrant = {
       profile,
+      refreshToken,
       deviceId: await this.device.id(),
       verifiedAt,
       expiresAt: new Date(Date.parse(verifiedAt) + this.config.offlineSessionHours * HOUR_MS).toISOString(),
     };
-    const salt = crypto.getRandomValues(new Uint8Array(16));
     const iv = crypto.getRandomValues(new Uint8Array(12));
-    const key = await deriveKey(credentials.password, salt);
     const data = await crypto.subtle.encrypt(
       { name: 'AES-GCM', iv },
-      key,
+      sealing.key,
       new TextEncoder().encode(JSON.stringify(grant)),
     );
     await this.store({
       ...(await this.load()),
-      [normalize(credentials.username)]: {
-        salt: [...salt],
+      [name]: {
+        salt: sealing.salt,
         iv: [...iv],
         data: [...new Uint8Array(data)],
       },
     });
+    this.current = { name, sealing, grant };
   }
 
   /** Returns `null` for an unknown user, a wrong password, a tampered or an expired envelope. */
-  async open(credentials: Credentials): Promise<UserProfile | null> {
-    const envelope = (await this.load())[normalize(credentials.username)];
+  async open(credentials: Credentials): Promise<OfflineGrant | null> {
+    const name = normalize(credentials.username);
+    const envelope = (await this.load())[name];
     if (!envelope) {
       return null;
     }
@@ -73,18 +109,18 @@ export class OfflineVaultService {
         Uint8Array.from(envelope.data),
       );
       const grant = JSON.parse(new TextDecoder().decode(data)) as OfflineGrant;
-      return (await this.valid(grant)) ? grant.profile : null;
+      if (!(await this.valid(grant))) {
+        return null;
+      }
+      this.current = { name, sealing: { salt: envelope.salt, key }, grant };
+      return grant;
     } catch {
       return null;
     }
   }
 
-  /** Used when the backend revokes the device or the account. */
-  clear(): Promise<void> {
-    return this.metadata.delete(METADATA_KEYS.offlineEnvelopes);
-  }
-
   async remove(username: string): Promise<void> {
+    this.close();
     const envelopes = { ...(await this.load()) };
     delete envelopes[normalize(username)];
     await this.store(envelopes);

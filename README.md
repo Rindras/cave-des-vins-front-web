@@ -12,15 +12,17 @@ Requires Node 24.
 
 ```sh
 npm install
-npm run mock-api   # demo backend on http://localhost:8080
-npm start          # web application on http://localhost:4200
+npm run mock-api     # demo backend on http://localhost:8090
+npm run start:demo   # web application on http://localhost:4201
 ```
 
 Sign in as `admin`, `manager` or `cashier` with the password `demo-password`. `npm run start:mobile`
 serves the mobile application in a browser on port 4300.
 
-To use the real Spring Boot API, start it on port 8080 instead of the mock. What the frontend expects
-from it is described in [docs/api-contract.md](docs/api-contract.md).
+`npm start` uses the real Spring Boot API on port 9090 instead (`apps/web/proxy.conf.json`), on
+http://localhost:4200. The two use different ports on purpose: a browser keeps one local database per address, so
+demo sales waiting to be sent can never reach the real shop. How the real API behaves, and how the frontend works
+around its limits, is described in [docs/api-contract.md](docs/api-contract.md).
 
 ## Structure
 
@@ -55,8 +57,10 @@ Features never import each other; whatever they share moves down a layer.
 - **Dates**: instants are UTC; business dates are `YYYY-MM-DD` in the shop timezone. Use `Clock`.
 - **Offline writes** go through `OperationQueueService.enqueue`, which stores the record and its operation
   in one transaction.
-- **Online writes** go through `Submission`, which prevents double submissions and manages the
-  idempotency key.
+- **Online writes** go through `Submission`, which prevents double submissions. The backend
+  applies a repeated request twice, so writes are never retried automatically.
+- **The backend's format** (envelope, numeric identifiers, local date-times, field names) is converted in
+  `libs/core/network/wire-format.ts` and `libs/data-access/api/adapters.ts` only. Features never see it.
 - **Text** shown to users is wrapped in `$localize` or `i18n`. `npm run i18n:extract` produces the
   translation file.
 

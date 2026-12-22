@@ -2,7 +2,6 @@ export * from './barcode-scanner.component';
 export * from './confirm.service';
 export * from './data-table.component';
 export * from './date-range-picker.component';
-export * from './file-upload.component';
 export * from './filter-panel.component';
 export * from './money-display.component';
 export * from './page-header.component';

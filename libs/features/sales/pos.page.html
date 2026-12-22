@@ -29,11 +29,7 @@
         type="button"
         (click)="add(product)"
       >
-        @if (product.imageUrl) {
-          <img [src]="product.imageUrl" alt="" width="44" height="44" loading="lazy" />
-        } @else {
-          <mat-icon class="muted" aria-hidden="true">wine_bar</mat-icon>
-        }
+        <mat-icon class="muted" aria-hidden="true">wine_bar</mat-icon>
         <span class="name">
           {{ product.name }}
           <small class="muted" [class.low]="product.availableStock <= product.minimumStock">

@@ -1,6 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { AppError, Clock, LocalDatabase, SessionStore } from '@cave/core';
-import { OperationQueueService } from '@cave/data-access';
+import { OperationQueueService, PROVISIONAL_PREFIX } from '@cave/data-access';
 import type { InventorySession } from '@cave/domain';
 import { CatalogueStore } from '@cave/state';
 
@@ -34,7 +34,7 @@ export class InventoryService {
     const id = this.clock.uuid();
     const session: InventorySession = {
       id,
-      inventoryNumber: `TMP-${id.slice(0, 8).toUpperCase()}`,
+      inventoryNumber: `${PROVISIONAL_PREFIX}${id.slice(0, 8).toUpperCase()}`,
       createdAt: this.clock.now(),
       createdById: user.id,
       createdBy: user.fullName,

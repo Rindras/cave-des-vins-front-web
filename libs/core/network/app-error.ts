@@ -28,10 +28,15 @@ export class AppError extends Error {
 }
 
 interface ApiErrorBody {
-  readonly code?: string;
-  readonly message?: string;
-  readonly fieldErrors?: Record<string, string>;
+  readonly error?: {
+    readonly code?: string;
+    readonly message?: string;
+    /** Message of each refused field, for `VALIDATION_ERROR` only. */
+    readonly details?: unknown;
+  };
 }
+
+const VALIDATION_CODE = 'VALIDATION_ERROR';
 
 const DEFAULT_MESSAGES: Record<AppErrorKind, string> = {
   validation: $localize`Some information is missing or incorrect. Please check the form.`,
@@ -44,9 +49,21 @@ const DEFAULT_MESSAGES: Record<AppErrorKind, string> = {
   synchronization: $localize`Some work could not be synchronized. It is still saved on this device.`,
 };
 
-function kindOf(status: number): AppErrorKind {
+/** The backend refuses a missing or expired token with an empty 403; a real refusal has a body. */
+export function isSessionRefusal(error: unknown): error is HttpErrorResponse {
+  return (
+    error instanceof HttpErrorResponse && (error.status === 401 || (error.status === 403 && !error.error))
+  );
+}
+
+function kindOf(status: number, body: unknown): AppErrorKind {
   switch (status) {
     case 0:
+    // Answers of a proxy, or of the service worker (504) once the connection is lost: nobody knows
+    // whether the backend received the request.
+    case 502:
+    case 503:
+    case 504:
       return 'network';
     case 400:
     case 422:
@@ -54,7 +71,7 @@ function kindOf(status: number): AppErrorKind {
     case 401:
       return 'authentication';
     case 403:
-      return 'authorization';
+      return body ? 'authorization' : 'authentication';
     case 404:
       return 'not-found';
     case 409:
@@ -71,9 +88,15 @@ export function toAppError(error: unknown): AppError {
   if (!(error instanceof HttpErrorResponse)) {
     return new AppError('server', DEFAULT_MESSAGES.server);
   }
-  const kind = kindOf(error.status);
-  const body = (typeof error.error === 'object' ? error.error : null) as ApiErrorBody | null;
+  const kind = kindOf(error.status, error.error);
+  const body = (error.error as ApiErrorBody | null)?.error;
   // Server failures can leak technical details, so only expected rejections show the API message.
   const message = kind === 'server' || kind === 'network' ? undefined : body?.message;
-  return new AppError(kind, message ?? DEFAULT_MESSAGES[kind], body?.code, body?.fieldErrors);
+  const invalid = body?.code === VALIDATION_CODE;
+  return new AppError(
+    kind,
+    (invalid ? undefined : message) ?? DEFAULT_MESSAGES[kind],
+    body?.code,
+    invalid && typeof body.details === 'object' ? { ...body.details } : {},
+  );
 }

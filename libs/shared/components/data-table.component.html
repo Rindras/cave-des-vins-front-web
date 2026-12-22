@@ -41,13 +41,6 @@
               @case ('status') {
                 <cdv-status-badge [status]="value" />
               }
-              @case ('image') {
-                @if (value) {
-                  <img [src]="value" alt="" width="40" height="40" loading="lazy" />
-                } @else {
-                  <mat-icon class="muted" aria-hidden="true">wine_bar</mat-icon>
-                }
-              }
               @default {
                 {{ value | cdvValue: column.format }}
               }

@@ -27,14 +27,15 @@ const STATUSES: Readonly<Record<string, StatusPresentation>> = {
   IN_PROGRESS: { label: $localize`In progress`, tone: 'info' },
   SUBMITTED: { label: $localize`Submitted`, tone: 'warning' },
   VALIDATED: { label: $localize`Validated`, tone: 'success' },
-  ORDERED: { label: $localize`Ordered`, tone: 'info' },
+  CONFIRMED: { label: $localize`Confirmed`, tone: 'info' },
   PARTIALLY_RECEIVED: { label: $localize`Partly received`, tone: 'warning' },
   RECEIVED: { label: $localize`Received`, tone: 'success' },
-  UNPAID: { label: $localize`Unpaid`, tone: 'warning' },
+  PARTIALLY_PAID: { label: $localize`Partly paid`, tone: 'warning' },
   OVERDUE: { label: $localize`Overdue`, tone: 'danger' },
   PAID: { label: $localize`Paid`, tone: 'success' },
   OPEN: { label: $localize`Open`, tone: 'success' },
   CLOSED: { label: $localize`Closed`, tone: 'neutral' },
+  PENDING_SYNC: { label: $localize`Pending`, tone: 'warning' },
   DRAFT: { label: $localize`Draft`, tone: 'neutral' },
   APPROVED: { label: $localize`Approved`, tone: 'info' },
 };
@@ -42,19 +43,26 @@ const STATUSES: Readonly<Record<string, StatusPresentation>> = {
 const CODES: Readonly<Record<string, string>> = {
   CASH: $localize`Cash`,
   MOBILE_MONEY: $localize`Mobile money`,
-  CARD: $localize`Card`,
+  BANK_CARD: $localize`Card`,
   BANK_TRANSFER: $localize`Bank transfer`,
-  MANAGER_SALARY: $localize`Manager salary`,
-  PERSONAL_WITHDRAWAL: $localize`Personal withdrawal`,
+  OTHER: $localize`Other`,
+  CASH_REGISTER: $localize`Cash register`,
+  BANK_ACCOUNT: $localize`Bank account`,
+  MOBILE_MONEY_ACCOUNT: $localize`Mobile money account`,
   SALE: $localize`Sale`,
-  PURCHASE: $localize`Purchase`,
-  ADJUSTMENT: $localize`Adjustment`,
-  INVENTORY: $localize`Inventory`,
+  PURCHASE_RECEIPT: $localize`Merchandise received`,
+  SALE_CANCELLATION: $localize`Cancelled sale`,
+  INVENTORY_ADJUSTMENT: $localize`Inventory`,
+  DAMAGE: $localize`Damaged products`,
+  CUSTOMER_RETURN: $localize`Customer return`,
+  MANUAL_ADJUSTMENT: $localize`Manual adjustment`,
   INCREASE: $localize`Increase`,
   DECREASE: $localize`Decrease`,
-  DAMAGED: $localize`Damaged products`,
-  CORRECTION: $localize`Correction`,
-  EXPENSE: $localize`Expense`,
+  FIXED: $localize`Fixed`,
+  VARIABLE: $localize`Variable`,
+  EXCEPTIONAL: $localize`Exceptional`,
+  INITIAL_CAPITAL: $localize`Initial capital`,
+  ADDITIONAL_CAPITAL: $localize`Additional capital`,
   MONTHLY: $localize`Monthly`,
   QUARTERLY: $localize`Quarterly`,
   YEARLY: $localize`Yearly`,
@@ -63,6 +71,9 @@ const CODES: Readonly<Record<string, string>> = {
 };
 
 export function statusPresentation(value: unknown): StatusPresentation {
+  if (typeof value !== 'string' && typeof value !== 'boolean') {
+    return { label: '—', tone: 'neutral' };
+  }
   return STATUSES[String(value)] ?? { label: codeLabel(String(value)), tone: 'neutral' };
 }
 

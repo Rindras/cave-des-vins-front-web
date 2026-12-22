@@ -3,7 +3,7 @@ import type { Category, Product } from './catalogue';
 import type { Identifiable, UtcTimestamp } from './common';
 
 export interface PendingOperation extends Identifiable {
-  /** Idempotency key: the backend applies a given UUID at most once. */
+  /** Sent with the operation, so that the backend recognises a repeated one. */
   readonly operationUuid: string;
   readonly operationType: OperationType;
   readonly entityType: string;
@@ -20,17 +20,16 @@ export interface PendingOperation extends Identifiable {
 export type SyncOutcome = 'APPLIED' | 'DUPLICATE' | 'CONFLICT' | 'REJECTED' | 'RETRY';
 
 export interface SyncAcknowledgment {
-  readonly operationUuid: string;
   readonly outcome: SyncOutcome;
   /** Official number assigned by the backend (sale or inventory). */
   readonly reference?: string;
-  readonly code?: string;
+  /** Why the operation was refused, or what differs although it was accepted. */
   readonly message?: string;
 }
 
 export interface SyncChanges {
+  /** Last stock movement taken into account. */
   readonly cursor: string;
-  readonly hasMore: boolean;
   readonly products: readonly Product[];
   readonly categories: readonly Category[];
   readonly deletedProductIds: readonly string[];

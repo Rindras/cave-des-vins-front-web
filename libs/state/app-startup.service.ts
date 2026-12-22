@@ -30,13 +30,14 @@ export class AppStartupService {
   async start(): Promise<void> {
     await this.engine.initialize();
     await Promise.all([this.catalogue.load(), this.auth.restore()]);
-    this.engine.events.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(({ type }) => {
+    this.engine.events.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(({ type, message }) => {
       if (type === 'conflict') {
-        this.notifications.addLocal('danger', $localize`Some operations need your attention.`);
+        this.notifications.add('danger', $localize`Some operations need your attention.`);
       } else if (type === 'failed') {
-        this.notifications.addLocal('warning', $localize`Synchronization failed. Your work is still saved.`);
+        this.notifications.add('warning', $localize`Synchronization failed. Your work is still saved.`);
+      } else if (type === 'warning' && message) {
+        this.notifications.add('warning', message);
       }
-      void this.notifications.refresh();
     });
     this.scheduler.start();
   }

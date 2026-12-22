@@ -1,6 +1,8 @@
 import { defineConfig, devices } from '@playwright/test';
 
 const PORT = 4400;
+/** Set to test an already running application, for example one connected to a test copy of the backend. */
+const target = process.env['E2E_BASE_URL'];
 const ci = Boolean(process.env['CI']);
 
 /** Runs against the production build, so the service worker and offline shell are tested too. */
@@ -11,7 +13,7 @@ export default defineConfig({
   retries: ci ? 1 : 0,
   forbidOnly: ci,
   reporter: ci ? [['html', { open: 'never' }], ['github']] : 'list',
-  use: { baseURL: `http://localhost:${PORT}`, trace: 'retain-on-failure', locale: 'en-GB' },
+  use: { baseURL: target ?? `http://localhost:${PORT}`, trace: 'retain-on-failure', locale: 'en-GB' },
   projects: ci
     ? [
         { name: 'chromium', use: devices['Desktop Chrome'] },
@@ -27,9 +29,11 @@ export default defineConfig({
         },
         { name: 'phone', use: { ...devices['Pixel 7'], channel: 'msedge' }, testMatch: 'responsive.spec.ts' },
       ],
-  webServer: {
-    command: `node tools/mock-api/server.mjs --port ${PORT} --static dist/web/browser`,
-    url: `http://localhost:${PORT}`,
-    reuseExistingServer: false,
-  },
+  webServer: target
+    ? undefined
+    : {
+        command: `node tools/mock-api/server.mjs --port ${PORT} --static dist/web/browser`,
+        url: `http://localhost:${PORT}`,
+        reuseExistingServer: false,
+      },
 });

@@ -35,11 +35,13 @@ import { MoneyDisplayComponent, ValuePipe } from '@cave/shared';
           <th scope="row" i18n>Total</th>
           <th class="numeric"><cdv-money [amount]="data.total" /></th>
         </tr>
-        <tr>
-          <td>{{ data.paymentMethod | cdvValue: 'code' }}</td>
-          <td class="numeric"><cdv-money [amount]="data.amountReceived" /></td>
-        </tr>
-        @if (data.changeDue > 0) {
+        @if (data.paymentMethod) {
+          <tr>
+            <td>{{ data.paymentMethod | cdvValue: 'code' }}</td>
+            <td class="numeric"><cdv-money [amount]="data.amountReceived ?? null" /></td>
+          </tr>
+        }
+        @if (data.changeDue) {
           <tr>
             <td i18n>Change</td>
             <td class="numeric"><cdv-money [amount]="data.changeDue" /></td>

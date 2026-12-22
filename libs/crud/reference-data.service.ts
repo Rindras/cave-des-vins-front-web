@@ -12,14 +12,20 @@ export class ReferenceDataService {
   async optionsFor(fields: readonly FieldDef[]): Promise<Readonly<Record<string, readonly Option[]>>> {
     const entries = await Promise.all(
       fields.flatMap(({ key, optionsFrom }) =>
-        optionsFrom ? [this.load(optionsFrom.path, optionsFrom.label).then((options) => [key, options])] : [],
+        optionsFrom ? [this.load(optionsFrom).then((options) => [key, options])] : [],
       ),
     );
     return Object.fromEntries(entries) as Record<string, readonly Option[]>;
   }
 
-  private async load(path: string, label: string): Promise<readonly Option[]> {
+  private async load({
+    path,
+    label,
+    value = 'id',
+  }: NonNullable<FieldDef['optionsFrom']>): Promise<readonly Option[]> {
     const rows = await firstValueFrom(this.api.all<Identifiable & Record<string, unknown>>(path));
-    return rows.map((row) => ({ value: row.id, label: String(row[label]) }));
+    return rows
+      .filter(({ active }) => active !== false)
+      .map((row) => ({ value: String(row[value]), label: String(row[label]) }));
   }
 }

@@ -24,6 +24,10 @@ npx playwright test e2e/offline.spec.ts -g "sells offline"                  # on
    computer's memory. Build mobile too when `libs/` changed; its templates have no other check.
 3. `npm run e2e`, after `build:web`. It tests `dist/web`, so without a fresh build it tests old code.
 
+To run the same scenarios against a test copy of the real backend, serve `dist/web/browser` with `/api` forwarded to it
+and set `E2E_BASE_URL`. They write data: never point it at the shop's API. They expect the demo records and a fresh
+database, so a second run on the same data fails.
+
 `npm run verify` does steps 1 and 2 one after the other. Everything together takes a few minutes at most.
 
 ## Common failures

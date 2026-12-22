@@ -14,15 +14,13 @@ const AUDIT_LOGS: ResourceDefinition<AuditLog> = {
     { key: 'action', label: $localize`Action`, format: 'code' },
     { key: 'entityType', label: $localize`Record type`, format: 'code' },
     { key: 'entityId', label: $localize`Record ID` },
-    { key: 'deviceName', label: $localize`Device` },
-    { key: 'syncStatus', label: $localize`Synchronization`, format: 'status' },
+    { key: 'description', label: $localize`Description` },
   ],
   filters: [
     ...DATE_RANGE_FILTERS,
-    { key: 'user', label: $localize`User`, type: 'text' },
+    { key: 'userName', label: $localize`User`, type: 'text' },
     { key: 'action', label: $localize`Action`, type: 'text' },
     { key: 'entityType', label: $localize`Record type`, type: 'text' },
-    { key: 'device', label: $localize`Device`, type: 'text' },
   ],
   sections: [
     {
@@ -35,30 +33,11 @@ const AUDIT_LOGS: ResourceDefinition<AuditLog> = {
         { key: 'clientTimestamp', label: $localize`Time on the device`, format: 'datetime' },
         { key: 'serverTimestamp', label: $localize`Time on the server`, format: 'datetime' },
         { key: 'operationUuid', label: $localize`Operation UUID` },
-        { key: 'deviceName', label: $localize`Device` },
-      ],
-    },
-  ],
-  related: [
-    {
-      title: $localize`Changes`,
-      rows: changesOf,
-      columns: [
-        { key: 'id', label: $localize`Field` },
-        { key: 'previous', label: $localize`Previous value` },
-        { key: 'current', label: $localize`New value` },
+        { key: 'deviceId', label: $localize`Device` },
+        { key: 'description', label: $localize`Description` },
       ],
     },
   ],
 };
-
-function changesOf({ previousValues = {}, newValues = {} }: AuditLog) {
-  const text = (value: unknown) => (typeof value === 'object' && value ? JSON.stringify(value) : value);
-  return [...new Set([...Object.keys(previousValues), ...Object.keys(newValues)])].map((id) => ({
-    id,
-    previous: text(previousValues[id]),
-    current: text(newValues[id]),
-  }));
-}
 
 export default resourceRoutes(AUDIT_LOGS);

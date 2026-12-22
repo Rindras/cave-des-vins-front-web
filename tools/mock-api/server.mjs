@@ -1,703 +1,842 @@
 /**
  * In-memory stand-in for the Spring Boot API: development and end-to-end tests only.
  *
- *   node tools/mock-api/server.mjs [--port 8080] [--static dist/web/browser]
+ *   node tools/mock-api/server.mjs [--port 8090] [--static dist/web/browser]
  *
- * It documents, in executable form, the contract described in docs/api-contract.md.
+ * It answers in the format of the real API, including its limits: see docs/api-contract.md.
  */
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, join, normalize, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { PASSWORD, ROLE_PERMISSIONS, seed } from './data.mjs';
+import { PASSWORD, ROLE_PERMISSIONS, now, seed, today } from './data.mjs';
 
 const { values: options } = parseArgs({
-  options: { port: { type: 'string', default: '8080' }, static: { type: 'string' } },
+  options: { port: { type: 'string', default: '8090' }, static: { type: 'string' } },
 });
 const BASE = '/api/v1/';
-const ACCESS_TOKEN_MS = 5 * 60_000;
+const ACCESS_TOKEN_MS = 15 * 60_000;
+const MAX_PAGE_SIZE = 200;
 const db = seed();
 const accessTokens = new Map();
 const refreshTokens = new Map();
-const idempotent = new Map();
-const operations = new Map();
 const counters = {};
-let version = 1;
-db.products.forEach((row) => (row.version = version));
-db.categories.forEach((row) => (row.version = version));
 
 class ApiError extends Error {
-  constructor(status, code, message, fieldErrors) {
+  constructor(status, code, message, details = null) {
     super(message);
-    Object.assign(this, { status, code, fieldErrors });
+    Object.assign(this, { status, code, details });
   }
 }
-const now = () => new Date().toISOString();
+const conflict = (code, message) => new ApiError(409, code, message);
+const invalid = (details) => new ApiError(400, 'VALIDATION_ERROR', 'Validation failed', details);
+
+// ---------------------------------------------------------------- records
+const nextId = (rows) => rows.reduce((highest, { id }) => Math.max(highest, id), 0) + 1;
 const number = (prefix) =>
-  `${prefix}-${String((counters[prefix] = (counters[prefix] ?? 0) + 1)).padStart(5, '0')}`;
-const byId = (collection, id) => {
-  const row = db[collection].find((candidate) => candidate.id === id);
-  if (!row) throw new ApiError(404, 'NOT_FOUND', 'This record no longer exists.');
+  `${prefix}-${today().slice(0, 4)}-${String((counters[prefix] = (counters[prefix] ?? 0) + 1)).padStart(6, '0')}`;
+function add(name, row) {
+  const created = { id: nextId(db[name]), ...row };
+  db[name].push(created);
+  return created;
+}
+function find(name, id) {
+  const row = db[name].find((candidate) => candidate.id === Number(id));
+  if (!row) throw new ApiError(404, 'RESOURCE_NOT_FOUND', `${name} not found with id: ${id}`);
   return row;
-};
-const touch = (row) => Object.assign(row, { version: ++version });
-const sum = (rows, key) => rows.reduce((total, row) => total + row[key], 0);
-const permissionsOf = (user) => [...new Set(user.roles.flatMap((role) => ROLE_PERMISSIONS[role] ?? []))];
-
-function audit(context, action, entityType, entityId, extra = {}) {
-  db['audit-logs'].unshift({
-    id: randomUUID(),
-    userName: context.user.fullName,
-    action,
-    entityType,
-    entityId,
-    deviceName: context.device?.name,
-    serverTimestamp: now(),
-    syncStatus: 'SYNCED',
-    ...extra,
-  });
 }
-function moveStock(context, product, quantity, type, reference, reason) {
-  const previousStock = product.availableStock;
-  touch(Object.assign(product, { availableStock: previousStock + quantity, lastMovementAt: now() }));
-  db['stock/movements'].unshift({
-    id: randomUUID(),
-    productId: product.id,
-    productName: product.name,
-    type,
+/** Like the backend's updates: `null` means "leave as it is". */
+function update(row, body, keys) {
+  keys.forEach((key) => {
+    if (body[key] !== null && body[key] !== undefined) row[key] = body[key];
+  });
+  return row;
+}
+function required(body, ...keys) {
+  const missing = keys.filter((key) => [null, undefined, ''].includes(body[key]));
+  if (missing.length > 0) {
+    throw invalid(Object.fromEntries(missing.map((key) => [key, 'must not be blank'])));
+  }
+}
+const pick = (body, ...keys) => Object.fromEntries(keys.map((key) => [key, body[key] ?? null]));
+function expectStatus(row, ...allowed) {
+  if (!allowed.includes(row.status)) {
+    throw conflict('INVALID_STATUS', `Operation not allowed in status ${row.status}`);
+  }
+}
+const sum = (rows, value) => rows.reduce((total, row) => total + value(row), 0);
+
+function moveStock(user, productId, quantity, movementType, referenceType, referenceId, reason = null) {
+  const quantityBefore = db.balances.get(productId) ?? 0;
+  const quantityAfter = quantityBefore + quantity;
+  if (quantityAfter < 0) {
+    throw conflict(
+      'INSUFFICIENT_STOCK',
+      `Insufficient stock for product id: ${productId}, available: ${quantityBefore}, requested: ${-quantity}`,
+    );
+  }
+  db.balances.set(productId, quantityAfter);
+  return add('movements', {
+    productId,
+    movementType,
     quantity,
-    previousStock,
-    newStock: product.availableStock,
-    createdAt: now(),
-    userName: context.user.fullName,
-    reference,
+    quantityBefore,
+    quantityAfter,
+    referenceType,
+    referenceId,
     reason,
-  });
-}
-function moveCash(context, amount, type, reference, registerId) {
-  const register = registerId ? byId('cash/registers', registerId) : db['cash/registers'][0];
-  register.balance += amount;
-  db['cash/transactions'].unshift({
-    id: randomUUID(),
-    createdAt: now(),
-    type,
-    amount,
-    registerId: register.id,
-    registerName: register.name,
-    reference,
-    userName: context.user.fullName,
+    userId: user.id,
+    movementDate: now(),
   });
 }
 
-// ---------------------------------------------------------------- permissions
-const MANAGE = {
-  products: 'PRODUCT_MANAGE',
-  categories: 'PRODUCT_MANAGE',
-  suppliers: 'PURCHASE_MANAGE',
-  'purchase-orders': 'PURCHASE_MANAGE',
-  employees: 'EMPLOYEE_MANAGE',
-  expenses: 'FINANCE_MANAGE',
-  'expense-categories': 'FINANCE_MANAGE',
-  'recurring-expenses': 'FINANCE_MANAGE',
-  'payroll/salaries': 'PAYROLL_MANAGE',
-  'payroll/payments': 'PAYROLL_MANAGE',
-  'payroll/manager-remuneration': 'PAYROLL_MANAGE',
-  'cash/registers': 'CASH_MANAGE',
-  'cash/sessions': 'CASH_MANAGE',
-  'cash/transactions': 'CASH_MANAGE',
-  partners: 'PARTNERSHIP_MANAGE',
-  'capital-contributions': 'PARTNERSHIP_MANAGE',
-  'profit-distributions': 'PARTNERSHIP_MANAGE',
-  users: 'USER_MANAGE',
-  roles: 'USER_MANAGE',
-  devices: 'USER_MANAGE',
-  'audit-logs': 'AUDIT_VIEW',
-  sales: 'SALE_VIEW',
-  inventories: 'INVENTORY_MANAGE',
-  'stock/movements': 'STOCK_ADJUST',
+// ---------------------------------------------------------------- lists
+const ORDER = {
+  products: ['name', 1],
+  suppliers: ['name', 1],
+  sales: ['saleDate', -1],
+  payments: ['paymentDate', -1],
+  movements: ['movementDate', -1],
+  expenses: ['expenseDate', -1],
 };
-const READ = { products: 'PRODUCT_VIEW', categories: 'PRODUCT_VIEW' };
-function need(context, permission) {
-  if (permission && !permissionsOf(context.user).includes(permission)) {
-    throw new ApiError(403, 'FORBIDDEN', 'You are not allowed to do this.');
-  }
-}
-
-// ---------------------------------------------------------------- generic lists
-const RESERVED = new Set(['page', 'size', 'sort', 'search', 'from', 'to']);
-const DATE_KEYS = [
-  'businessDate',
-  'expenseDate',
-  'orderDate',
-  'date',
-  'createdAt',
-  'openedAt',
-  'serverTimestamp',
-];
-const ALIASES = { cashier: 'cashierName', user: 'userName', device: 'deviceName' };
-const TEXT_FILTERS = new Set(['cashier', 'user', 'device', 'action', 'entityType']);
-function list(rows, query) {
-  const search = query.get('search')?.toLowerCase();
-  let result = rows.filter((row) => {
-    if (search && !JSON.stringify(Object.values(row)).toLowerCase().includes(search)) return false;
-    const date = String(row[DATE_KEYS.find((key) => row[key])] ?? '').slice(0, 10);
-    if (query.get('from') && date < query.get('from')) return false;
-    if (query.get('to') && date > query.get('to')) return false;
-    return [...query].every(([key, value]) => {
-      if (RESERVED.has(key)) return true;
-      const actual = String(row[ALIASES[key] ?? key] ?? '');
-      return TEXT_FILTERS.has(key) ? actual.toLowerCase().includes(value.toLowerCase()) : actual === value;
-    });
-  });
-  const [key, direction] = query.get('sort')?.split(',') ?? [];
-  if (key) {
-    const order = direction === 'desc' ? -1 : 1;
-    result = [...result].sort((a, b) =>
-      typeof a[key] === 'number'
-        ? order * (a[key] - b[key])
-        : order * String(a[key] ?? '').localeCompare(String(b[key] ?? '')),
-    );
-  }
-  const size = Number(query.get('size') ?? 20);
-  const page = Number(query.get('page') ?? 0);
-  return { content: result.slice(page * size, (page + 1) * size), totalElements: result.length };
-}
-const stockRow = (row) => ({
-  ...row,
-  stockStatus:
-    row.availableStock <= 0
-      ? 'OUT_OF_STOCK'
-      : row.availableStock <= row.minimumStock
-        ? 'LOW_STOCK'
-        : 'AVAILABLE',
-});
-const visibleProduct = (context, row) => {
-  const { purchasePrice, ...rest } = row;
-  return permissionsOf(context.user).includes('COST_VIEW') ? { ...rest, purchasePrice } : rest;
-};
-
-// ---------------------------------------------------------------- creation rules
-const CREATE = {
-  products(body) {
-    if (db.products.some(({ sku }) => sku === body.sku)) {
-      throw new ApiError(422, 'VALIDATION', 'Please check the form.', { sku: 'This SKU is already used.' });
-    }
-    const { image, ...row } = body;
-    return {
-      ...row,
-      categoryName: byId('categories', body.categoryId).name,
-      availableStock: 0,
-      active: true,
-      imageUrl: image ? `data:${image.contentType};base64,${image.contentBase64}` : undefined,
-    };
-  },
-  employees: (body) => ({ ...body, fullName: `${body.firstName} ${body.lastName}` }),
-  users({ password, ...body }) {
-    if (!password || password.length < 12) {
-      throw new ApiError(422, 'VALIDATION', 'Please check the form.', { password: 'Too short.' });
-    }
-    return body;
-  },
-  expenses: ({ attachment, ...body }) => ({
-    ...body,
-    expenseNumber: number('EXP'),
-    categoryName: byId('expense-categories', body.categoryId).name,
-    attachmentName: attachment?.fileName,
-    status: 'UNPAID',
-    recurring: false,
-  }),
-  'recurring-expenses': (body) => ({
-    ...body,
-    categoryName: byId('expense-categories', body.categoryId).name,
-    nextDueDate: body.startDate,
-  }),
-  'payroll/salaries': (body) => ({ ...body, employeeName: byId('employees', body.employeeId).fullName }),
-  'payroll/payments'(body) {
-    const salary = db['payroll/salaries'].find(({ employeeId }) => employeeId === body.employeeId);
-    if (
-      db['payroll/payments'].some((row) => row.employeeId === body.employeeId && row.period === body.period)
-    ) {
-      throw new ApiError(409, 'ALREADY_PAID', 'This salary was already paid for this period.');
-    }
-    return {
-      ...body,
-      employeeName: salary.employeeName,
-      baseSalary: salary.baseSalary,
-      netAmount: salary.baseSalary + body.bonuses - body.deductions,
-      status: 'PAID',
-      paidAt: now(),
-    };
-  },
-  'cash/registers': (body) => ({ ...body, balance: 0 }),
-  'cash/sessions'(body, context) {
-    if (db['cash/sessions'].some((row) => row.registerId === body.registerId && row.status === 'OPEN')) {
-      throw new ApiError(409, 'SESSION_OPEN', 'A session is already open for this register.');
-    }
-    return {
-      ...body,
-      registerName: byId('cash/registers', body.registerId).name,
-      openedBy: context.user.fullName,
-      openedAt: now(),
-      expectedBalance: body.openingBalance,
-      status: 'OPEN',
-    };
-  },
-  partners: (body) => ({ ...body, totalContributions: 0 }),
-  'capital-contributions'(body) {
-    const partner = byId('partners', body.partnerId);
-    partner.totalContributions += body.amount;
-    return { ...body, partnerName: partner.name };
-  },
-  'profit-distributions'({ period, reinvestmentBps }) {
-    const netProfit = Math.max(finance().operatingResult, 0);
-    const reinvestmentAmount = Math.floor((netProfit * reinvestmentBps) / 10000);
-    const distributionAmount = netProfit - reinvestmentAmount;
-    const partners = db.partners.filter(({ active }) => active);
-    const amounts = partners.map((row) => Math.floor((distributionAmount * row.ownershipBps) / 10000));
-    const rest = distributionAmount - amounts.reduce((a, b) => a + b, 0);
-    return {
-      period,
-      netProfit,
-      reinvestmentBps,
-      reinvestmentAmount,
-      distributionAmount,
-      status: 'DRAFT',
-      shares: partners.map(({ id, name }, index) => ({
-        partnerId: id,
-        partnerName: name,
-        amount: amounts[index] + (index < rest ? 1 : 0),
-      })),
-    };
-  },
-  'purchase-orders': (body) => ({
-    ...body,
-    orderNumber: number('PO'),
-    supplierName: byId('suppliers', body.supplierId).name,
-    items: body.items.map((item) => ({
-      ...item,
-      productName: byId('products', item.productId).name,
-      receivedQuantity: 0,
-    })),
-    total: body.items.reduce((total, item) => total + item.quantity * item.unitPrice, 0),
-    status: 'ORDERED',
-  }),
-  'stock/movements'(body, context) {
-    const product = byId('products', body.productId);
-    const delta = {
-      INCREASE: body.quantity,
-      DECREASE: -body.quantity,
-      DAMAGED: -body.quantity,
-      CORRECTION: body.quantity - product.availableStock,
-    }[body.type];
-    if (product.availableStock + delta < 0) {
-      throw new ApiError(409, 'INSUFFICIENT_STOCK', 'There is not enough stock for this adjustment.');
-    }
-    moveStock(context, product, delta, body.type, undefined, body.reason);
-    return null;
-  },
-};
-const READ_ONLY = new Set(['sales', 'inventories', 'audit-logs', 'roles', 'devices', 'cash/transactions']);
-
-// ---------------------------------------------------------------- record actions
-const ACTIONS = {
-  'products/activate': (row) => touch(Object.assign(row, { active: true })),
-  'products/deactivate': (row) => touch(Object.assign(row, { active: false })),
-  'users/activate': (row) => Object.assign(row, { active: true }),
-  'users/deactivate': (row) => Object.assign(row, { active: false }),
-  'devices/revoke': (row) => Object.assign(row, { revoked: true }),
-  'expenses/pay'(row, body, context) {
-    if (row.status === 'PAID') throw new ApiError(409, 'ALREADY_PAID', 'This expense is already paid.');
-    Object.assign(row, { status: 'PAID', paymentMethod: body.paymentMethod, paidAt: now() });
-    moveCash(context, -row.amount, 'EXPENSE', row.expenseNumber, body.registerId);
-  },
-  'cash/sessions/close'(row, body) {
-    if (row.status !== 'OPEN') throw new ApiError(409, 'CLOSED', 'This session is already closed.');
-    Object.assign(row, {
-      status: 'CLOSED',
-      closedAt: now(),
-      actualBalance: body.actualBalance,
-      closingNotes: body.closingNotes,
-      difference: body.actualBalance - row.expectedBalance,
-    });
-  },
-  'profit-distributions/approve': (row) => Object.assign(row, { status: 'APPROVED' }),
-  'profit-distributions/pay': (row) => Object.assign(row, { status: 'PAID' }),
-  'sales/cancel'(row, body, context) {
-    need(context, 'SALE_CANCEL');
-    if (row.status === 'CANCELLED') throw new ApiError(409, 'CANCELLED', 'This sale is already cancelled.');
-    Object.assign(row, { status: 'CANCELLED', cancellationReason: body.reason });
-    row.items.forEach((item) =>
-      moveStock(
-        context,
-        byId('products', item.productId),
-        item.quantity,
-        'CORRECTION',
-        row.saleNumber,
-        body.reason,
-      ),
-    );
-  },
-  'inventories/validate'(row, _body, context) {
-    need(context, 'INVENTORY_VALIDATE');
-    if (row.status !== 'SUBMITTED') throw new ApiError(409, 'VALIDATED', 'Already validated.');
-    row.status = 'VALIDATED';
-    row.items.forEach((item) => {
-      const difference = item.physicalQuantity - item.theoreticalQuantity;
-      if (difference) {
-        moveStock(context, byId('products', item.productId), difference, 'INVENTORY', row.inventoryNumber);
-      }
-    });
-  },
-  'purchase-orders/receptions'(row, body, context) {
-    for (const { productId, quantity } of body.items) {
-      const item = row.items.find((candidate) => candidate.productId === productId);
-      if (!item || quantity > item.quantity - item.receivedQuantity) {
-        throw new ApiError(422, 'TOO_MANY', 'More products received than ordered.');
-      }
-      item.receivedQuantity += quantity;
-      moveStock(context, byId('products', productId), quantity, 'PURCHASE', row.orderNumber);
-    }
-    row.status = row.items.every((item) => item.receivedQuantity === item.quantity)
-      ? 'RECEIVED'
-      : 'PARTIALLY_RECEIVED';
-  },
-};
-
-// ---------------------------------------------------------------- aggregates
-function finance() {
-  const sales = db.sales.filter(({ status }) => status === 'COMPLETED');
-  const revenue = sum(sales, 'total');
-  const costOfGoodsSold = sales
-    .flatMap(({ items }) => items)
-    .reduce((total, item) => total + byId('products', item.productId).purchasePrice * item.quantity, 0);
-  const category = (name) =>
-    sum(
-      db.expenses.filter((row) => row.categoryName === name),
-      'amount',
-    );
-  const operatingExpenses = sum(db.expenses, 'amount');
-  const employeeSalaries = sum(db['payroll/payments'], 'netAmount');
-  const managerRemuneration = sum(
-    db['payroll/manager-remuneration'].filter(({ type }) => type === 'MANAGER_SALARY'),
-    'amount',
+/** Only `page` and `size` are read, as on the real API: other parameters have no effect. */
+function page(rows, query, [key, direction] = ['id', -1]) {
+  const size = Math.min(Number(query.get('size') ?? 20), MAX_PAGE_SIZE);
+  const index = Number(query.get('page') ?? 0);
+  const sorted = [...rows].sort(
+    (a, b) => direction * (a[key] < b[key] ? -1 : a[key] > b[key] ? 1 : a.id - b.id),
   );
+  const totalPages = Math.ceil(sorted.length / size);
   return {
-    revenue,
-    costOfGoodsSold,
-    grossMargin: revenue - costOfGoodsSold,
-    operatingExpenses,
-    electricity: category('Electricity'),
-    rent: category('Rent'),
-    otherExpenses: operatingExpenses - category('Electricity') - category('Rent'),
-    employeeSalaries,
-    managerRemuneration,
-    operatingResult: revenue - costOfGoodsSold - operatingExpenses - employeeSalaries - managerRemuneration,
-    cashBalance: sum(db['cash/registers'], 'balance'),
-    unpaidExpenses: sum(
-      db.expenses.filter(({ status }) => status !== 'PAID'),
-      'amount',
-    ),
+    content: sorted.slice(index * size, (index + 1) * size),
+    page: index,
+    size,
+    totalElements: sorted.length,
+    totalPages,
+    last: index + 1 >= totalPages,
   };
 }
-function group(rows, label, value) {
-  const totals = new Map();
-  rows.forEach((row) => totals.set(label(row), (totals.get(label(row)) ?? 0) + value(row)));
-  return [...totals].map(([key, total]) => ({ label: key, value: total })).sort((a, b) => b.value - a.value);
-}
-function dashboard() {
-  const sales = db.sales.filter(({ status }) => status === 'COMPLETED');
-  const summary = finance();
-  const daily = group(
-    sales,
-    (row) => row.businessDate,
-    (row) => row.total,
-  ).sort((a, b) => a.label.localeCompare(b.label));
-  return {
-    commercial: {
-      todayRevenue: summary.revenue,
-      monthRevenue: summary.revenue,
-      salesCount: sales.length,
-      averageSale: sales.length ? Math.round(summary.revenue / sales.length) : 0,
-    },
-    stock: {
-      totalProducts: db.products.length,
-      lowStock: db.products.map(stockRow).filter((row) => row.stockStatus === 'LOW_STOCK').length,
-      outOfStock: db.products.map(stockRow).filter((row) => row.stockStatus === 'OUT_OF_STOCK').length,
-      valuation: db.products.reduce(
-        (total, row) => total + row.purchasePrice * Math.max(row.availableStock, 0),
-        0,
-      ),
-    },
-    financial: summary,
-    charts: {
-      salesEvolution: daily,
-      expensesByCategory: group(
-        db.expenses,
-        (row) => row.categoryName,
-        (row) => row.amount,
-      ),
-      revenueVsExpenses: [
-        { label: now().slice(0, 7), revenue: summary.revenue, expenses: summary.operatingExpenses },
-      ],
-      salesByPaymentMethod: group(
-        sales,
-        (row) => row.paymentMethod,
-        (row) => row.total,
-      ),
-      bestSellers: group(
-        sales.flatMap(({ items }) => items),
-        (row) => row.productName,
-        (row) => row.quantity,
-      ),
-    },
-  };
-}
-function report(id) {
-  if (id.startsWith('stock')) {
-    return {
-      columns: [
-        { key: 'name', label: 'Product', format: 'text' },
-        { key: 'availableStock', label: 'Stock', format: 'number' },
-      ],
-      rows: db.products.map(({ name, availableStock }) => ({ name, availableStock })),
-    };
-  }
-  return {
-    columns: [
-      { key: 'date', label: 'Date', format: 'date' },
-      { key: 'reference', label: 'Reference', format: 'text' },
-      { key: 'total', label: 'Total', format: 'money' },
-    ],
-    rows: db.sales.map((row) => ({ date: row.businessDate, reference: row.saleNumber, total: row.total })),
-  };
-}
+const paged =
+  (name) =>
+  ({ query }) =>
+    page(db[name], query, ORDER[name]);
+const one =
+  (name) =>
+  ({ params: [id] }) =>
+    find(name, id);
 
-// ---------------------------------------------------------------- synchronization
-function applyOperation(context, operation) {
-  const { operationUuid, operationType, payload } = operation;
-  const base = { operationUuid };
-  const known = operations.get(operationUuid);
-  if (known) return { ...base, outcome: 'DUPLICATE', reference: known };
-  let reference;
-  if (operationType === 'SALE_CREATE') {
-    const short = payload.items.find(
-      (item) => byId('products', item.productId).availableStock < item.quantity,
-    );
-    if (short) {
-      const message = `Insufficient stock for ${short.productName}.`;
-      return { ...base, outcome: 'CONFLICT', code: 'INSUFFICIENT_STOCK', message };
-    }
-    reference = number('S');
-    db.sales.unshift({
-      ...payload,
-      // Identity comes from the token, never from the payload.
-      cashierId: context.user.id,
-      cashierName: context.user.fullName,
-      saleNumber: reference,
-      syncStatus: 'SYNCED',
-    });
-    payload.items.forEach((item) =>
-      moveStock(context, byId('products', item.productId), -item.quantity, 'SALE', reference),
-    );
-    if (payload.paymentMethod === 'CASH') moveCash(context, payload.total, 'SALE', reference);
-  } else if (operationType === 'INVENTORY_SUBMIT') {
-    reference = number('INV');
-    db.inventories.unshift({ ...payload, inventoryNumber: reference, syncStatus: 'SYNCED' });
-  } else {
-    return { ...base, outcome: 'REJECTED', message: 'Unknown operation.' };
+// ---------------------------------------------------------------- business operations
+function createSale({ body, user }) {
+  required(body, 'items');
+  if (db.sales.some(({ operationUuid }) => operationUuid && operationUuid === body.operationUuid)) {
+    throw conflict('DUPLICATE_OPERATION', `Operation already processed: ${body.operationUuid}`);
   }
-  operations.set(operationUuid, reference);
-  audit(context, operationType, operation.entityType, operation.entityId, {
-    operationUuid,
-    clientTimestamp: operation.clientTimestamp,
-    newValues: { reference, total: payload.total },
+  const lines = body.items.map((item) => {
+    const product = find('products', item.productId);
+    if (!product.active) throw new ApiError(400, 'INACTIVE_PRODUCT', `Product is not active: ${product.id}`);
+    const available = db.balances.get(product.id) ?? 0;
+    if (available < item.quantity) {
+      throw conflict(
+        'INSUFFICIENT_STOCK',
+        `Insufficient stock for product id: ${product.id}, available: ${available}, requested: ${item.quantity}`,
+      );
+    }
+    const discountAmount = item.discountAmount ?? 0;
+    return {
+      productId: product.id,
+      productNameSnapshot: product.name,
+      quantity: item.quantity,
+      unitPrice: product.sellingPrice,
+      purchaseCostSnapshot: product.purchasePrice,
+      discountAmount,
+      totalAmount: product.sellingPrice * item.quantity - discountAmount,
+    };
   });
-  return { ...base, outcome: 'APPLIED', reference };
+  const subtotal = sum(lines, ({ totalAmount }) => totalAmount);
+  const discountAmount = body.discountAmount ?? 0;
+  const sale = add('sales', {
+    saleNumber: number('SALE'),
+    operationUuid: body.operationUuid ?? null,
+    deviceId: body.deviceId ?? null,
+    userId: user.id,
+    saleDate: body.saleDate ?? now(),
+    subtotal,
+    discountAmount,
+    totalAmount: subtotal - discountAmount,
+    status: 'COMPLETED',
+    cancellationReason: null,
+    notes: body.notes ?? null,
+    createdAt: now(),
+    items: lines.map((line, index) => ({ id: index + 1, ...line })),
+  });
+  lines.forEach((line) => moveStock(user, line.productId, -line.quantity, 'SALE', 'SALE', sale.id));
+  return sale;
 }
-function pull(context, cursor) {
-  const since = Number(cursor ?? 0);
-  return {
-    cursor: String(version),
-    hasMore: false,
-    products: db.products.filter((row) => row.version > since).map((row) => visibleProduct(context, row)),
-    categories: db.categories.filter((row) => row.version > since),
-    deletedProductIds: [],
-    deletedCategoryIds: [],
+function cancelSale({ params: [id], body, user }) {
+  required(body, 'reason');
+  const sale = find('sales', id);
+  expectStatus(sale, 'COMPLETED');
+  sale.items.forEach((item) =>
+    moveStock(user, item.productId, item.quantity, 'SALE_CANCELLATION', 'SALE', sale.id, body.reason),
+  );
+  return Object.assign(sale, { status: 'CANCELLED', cancellationReason: body.reason });
+}
+function updateProduct({ params: [id], body, user }) {
+  const product = find('products', id);
+  const previous = { ...product };
+  update(product, body, [
+    'barcode',
+    'name',
+    'description',
+    'categoryId',
+    'unit',
+    'minimumStock',
+    'purchasePrice',
+    'sellingPrice',
+  ]);
+  product.categoryId = Number(product.categoryId);
+  if (body.purchasePrice != null || body.sellingPrice != null) {
+    add('prices', {
+      productId: product.id,
+      previousPurchasePrice: previous.purchasePrice,
+      newPurchasePrice: product.purchasePrice,
+      previousSellingPrice: previous.sellingPrice,
+      newSellingPrice: product.sellingPrice,
+      changedBy: user.id,
+      changedAt: now(),
+      reason: body.priceChangeReason ?? null,
+    });
+  }
+  return product;
+}
+function receive({ params: [id], body, user }) {
+  const order = find('purchases', id);
+  expectStatus(order, 'CONFIRMED', 'PARTIALLY_RECEIVED');
+  body.items.forEach(({ itemId, receivedQuantity }) => {
+    const item = order.items.find((candidate) => candidate.id === Number(itemId));
+    item.receivedQuantity += receivedQuantity;
+    moveStock(user, item.productId, receivedQuantity, 'PURCHASE_RECEIPT', 'PURCHASE_ORDER', order.id);
+  });
+  const complete = order.items.every((item) => item.receivedQuantity >= item.orderedQuantity);
+  return Object.assign(order, { status: complete ? 'RECEIVED' : 'PARTIALLY_RECEIVED' });
+}
+function recordCounts({ params: [id], body }) {
+  const session = find('inventories', id);
+  expectStatus(session, 'DRAFT', 'IN_PROGRESS');
+  body.items.forEach(({ productId, countedQuantity, notes = null }) => {
+    const theoreticalQuantity = db.balances.get(Number(productId)) ?? 0;
+    const counted = {
+      productId: Number(productId),
+      theoreticalQuantity,
+      countedQuantity,
+      difference: countedQuantity - theoreticalQuantity,
+      notes,
+    };
+    const existing = session.items.find((item) => item.productId === counted.productId);
+    if (existing) Object.assign(existing, counted);
+    else session.items.push({ id: session.items.length + 1, ...counted });
+  });
+  return session;
+}
+function validateInventory({ params: [id], user }) {
+  const session = find('inventories', id);
+  expectStatus(session, 'IN_PROGRESS');
+  session.items.forEach(({ productId, countedQuantity }) => {
+    const change = countedQuantity - (db.balances.get(productId) ?? 0);
+    if (change) {
+      moveStock(user, productId, change, 'INVENTORY_ADJUSTMENT', 'INVENTORY_SESSION', session.id);
+    }
+  });
+  return Object.assign(session, { status: 'COMPLETED', completedAt: now(), validatedBy: user.id });
+}
+function prepareDistribution({ body }) {
+  required(body, 'periodStart', 'periodEnd', 'netDistributableProfit', 'reinvestmentPercentage');
+  const share = 100 - body.reinvestmentPercentage;
+  const totalDistribution = (body.netDistributableProfit * share) / 100;
+  return add('profit-distributions', {
+    ...pick(body, 'periodStart', 'periodEnd', 'netDistributableProfit', 'reinvestmentPercentage'),
+    distributionPercentage: share,
+    totalReinvestment: body.netDistributableProfit - totalDistribution,
+    totalDistribution,
+    status: 'DRAFT',
+    approvedBy: null,
+    approvedAt: null,
+    items: db.partners
+      .filter(({ active }) => active)
+      .map(({ id, ownershipPercentage }) => ({
+        partnerId: id,
+        ownershipPercentage,
+        amount: (totalDistribution * ownershipPercentage) / 100,
+      })),
+  });
+}
+const moveTo =
+  (name, from, status, extra = () => ({})) =>
+  (context) => {
+    const row = find(name, context.params[0]);
+    expectStatus(row, ...from);
+    return Object.assign(row, { status }, extra(context));
   };
-}
+const toggle =
+  (name) =>
+  ({ params: [id], body }) =>
+    Object.assign(find(name, id), { active: body.active });
+
+// ---------------------------------------------------------------- routes
+/** Method and path, required authority (or none), and what it does. `:id` matches a number. */
+const ROUTES = [
+  ['GET users/me', null, ({ user }) => user],
+  ['POST auth/logout', null, ({ user }) => revokeAll(user)],
+
+  ['GET products', 'PRODUCT_READ', paged('products')],
+  ['GET products/:id', 'PRODUCT_READ', one('products')],
+  [
+    'POST products',
+    'PRODUCT_CREATE',
+    ({ body }) => {
+      required(body, 'sku', 'name', 'purchasePrice', 'sellingPrice');
+      if (db.products.some(({ sku }) => sku === body.sku)) {
+        throw conflict('SKU_TAKEN', `SKU already in use: ${body.sku}`);
+      }
+      const product = add('products', {
+        ...pick(body, 'sku', 'barcode', 'name', 'description'),
+        ...pick(body, 'purchasePrice', 'sellingPrice', 'unit'),
+        categoryId: Number(body.categoryId),
+        minimumStock: body.minimumStock ?? 0,
+        active: true,
+        version: 0,
+        createdAt: now(),
+        updatedAt: now(),
+      });
+      db.balances.set(product.id, 0);
+      return product;
+    },
+  ],
+  ['PUT products/:id', 'PRODUCT_UPDATE', updateProduct],
+  ['PATCH products/:id/status', 'PRODUCT_UPDATE', toggle('products')],
+  [
+    'GET products/:id/price-history',
+    'PRODUCT_READ',
+    ({ params: [id] }) => db.prices.filter(({ productId }) => productId === Number(id)).reverse(),
+  ],
+
+  ['GET categories', null, () => db.categories],
+  ['GET categories/:id', null, one('categories')],
+  [
+    'POST categories',
+    'PRODUCT_CREATE',
+    ({ body }) => {
+      required(body, 'name');
+      return add('categories', {
+        ...pick(body, 'name', 'description', 'parentCategoryId'),
+        active: true,
+        createdAt: now(),
+      });
+    },
+  ],
+  [
+    'PUT categories/:id',
+    'PRODUCT_UPDATE',
+    ({ params: [id], body }) => update(find('categories', id), body, ['name', 'description', 'active']),
+  ],
+
+  ['GET suppliers', 'PRODUCT_READ', paged('suppliers')],
+  ['GET suppliers/:id', 'PRODUCT_READ', one('suppliers')],
+  [
+    'POST suppliers',
+    'PRODUCT_CREATE',
+    ({ body }) => {
+      required(body, 'name');
+      return add('suppliers', {
+        ...pick(body, 'name', 'contactPerson', 'phone', 'email', 'address', 'notes'),
+        active: true,
+        createdAt: now(),
+      });
+    },
+  ],
+  [
+    'PUT suppliers/:id',
+    'PRODUCT_UPDATE',
+    ({ params: [id], body }) =>
+      update(find('suppliers', id), body, [
+        'name',
+        'contactPerson',
+        'phone',
+        'email',
+        'address',
+        'notes',
+        'active',
+      ]),
+  ],
+
+  ['GET purchases', 'PRODUCT_READ', paged('purchases')],
+  ['GET purchases/:id', 'PRODUCT_READ', one('purchases')],
+  [
+    'POST purchases',
+    'PRODUCT_CREATE',
+    ({ body, user }) => {
+      required(body, 'supplierId', 'orderDate', 'items');
+      const items = body.items.map((item, index) => ({
+        id: index + 1,
+        productId: Number(item.productId),
+        orderedQuantity: item.orderedQuantity,
+        receivedQuantity: 0,
+        unitPurchasePrice: item.unitPurchasePrice,
+        totalAmount: item.orderedQuantity * item.unitPurchasePrice,
+      }));
+      return add('purchases', {
+        orderNumber: number('PO'),
+        supplierId: Number(body.supplierId),
+        ...pick(body, 'orderDate', 'expectedDeliveryDate', 'notes'),
+        status: 'DRAFT',
+        totalAmount: sum(items, ({ totalAmount }) => totalAmount),
+        createdBy: user.id,
+        createdAt: now(),
+        items,
+      });
+    },
+  ],
+  ['POST purchases/:id/confirm', 'PRODUCT_CREATE', moveTo('purchases', ['DRAFT'], 'CONFIRMED')],
+  ['POST purchases/:id/cancel', 'PRODUCT_UPDATE', moveTo('purchases', ['DRAFT', 'CONFIRMED'], 'CANCELLED')],
+  ['POST purchases/:id/receive', 'STOCK_ADJUST', receive],
+
+  ['GET sales', 'SALE_CREATE', paged('sales')],
+  ['GET sales/:id', 'SALE_CREATE', one('sales')],
+  ['POST sales', 'SALE_CREATE', createSale],
+  ['POST sales/:id/cancel', 'SALE_CANCEL', cancelSale],
+  [
+    'GET sales/:id/payments',
+    'SALE_CREATE',
+    ({ params: [id] }) => db.payments.filter(({ saleId }) => saleId === Number(id)),
+  ],
+  ['GET payments', 'SALE_CREATE', paged('payments')],
+  [
+    'POST payments',
+    'SALE_CREATE',
+    ({ body, user }) => {
+      required(body, 'saleId', 'paymentMethod', 'amount');
+      return add('payments', {
+        saleId: Number(body.saleId),
+        ...pick(body, 'paymentMethod', 'amount', 'reference'),
+        paymentDate: body.paymentDate ?? now(),
+        status: 'CONFIRMED',
+        createdBy: user.id,
+        createdAt: now(),
+      });
+    },
+  ],
+
+  [
+    'GET stock/:id',
+    'STOCK_READ',
+    ({ params: [id] }) => ({
+      productId: Number(id),
+      quantity: db.balances.get(Number(id)) ?? 0,
+      updatedAt: null,
+    }),
+  ],
+  ['GET stock/movements', 'STOCK_READ', paged('movements')],
+  [
+    'GET stock/movements/:id',
+    'STOCK_READ',
+    ({ params: [id], query }) =>
+      page(
+        db.movements.filter(({ productId }) => productId === Number(id)),
+        query,
+        ORDER.movements,
+      ),
+  ],
+  [
+    'POST stock/adjustments',
+    'STOCK_ADJUST',
+    ({ body, user }) => {
+      required(body, 'productId', 'quantity', 'movementType');
+      return moveStock(
+        user,
+        Number(body.productId),
+        body.quantity,
+        body.movementType,
+        'MANUAL',
+        null,
+        body.reason,
+      );
+    },
+  ],
+
+  ['GET inventories', 'INVENTORY_MANAGE', paged('inventories')],
+  ['GET inventories/:id', 'INVENTORY_MANAGE', one('inventories')],
+  [
+    'POST inventories',
+    'INVENTORY_MANAGE',
+    ({ body, user }) =>
+      add('inventories', {
+        inventoryNumber: number('INV'),
+        status: 'DRAFT',
+        startedAt: null,
+        completedAt: null,
+        createdBy: user.id,
+        validatedBy: null,
+        notes: body.notes ?? null,
+        createdAt: now(),
+        items: [],
+      }),
+  ],
+  ['POST inventories/:id/items', 'INVENTORY_MANAGE', recordCounts],
+  [
+    'POST inventories/:id/start',
+    'INVENTORY_MANAGE',
+    moveTo('inventories', ['DRAFT'], 'IN_PROGRESS', () => ({ startedAt: now() })),
+  ],
+  ['POST inventories/:id/validate', 'INVENTORY_MANAGE', validateInventory],
+  [
+    'POST inventories/:id/cancel',
+    'INVENTORY_MANAGE',
+    moveTo('inventories', ['DRAFT', 'IN_PROGRESS'], 'CANCELLED'),
+  ],
+
+  ['GET expenses', 'EXPENSE_READ', paged('expenses')],
+  ['GET expenses/:id', 'EXPENSE_READ', one('expenses')],
+  [
+    'POST expenses',
+    'EXPENSE_CREATE',
+    ({ body }) => {
+      required(body, 'categoryId', 'description', 'amount', 'expenseDate');
+      return add('expenses', {
+        expenseNumber: number('EXP'),
+        categoryId: Number(body.categoryId),
+        ...pick(body, 'description', 'amount', 'expenseDate', 'dueDate', 'notes'),
+        status: 'PENDING',
+        paymentMethod: null,
+        paymentDate: null,
+        createdAt: now(),
+      });
+    },
+  ],
+  [
+    'POST expenses/:id/pay',
+    'EXPENSE_CREATE',
+    moveTo('expenses', ['PENDING', 'PARTIALLY_PAID', 'OVERDUE'], 'PAID', ({ body }) => ({
+      paymentMethod: body.paymentMethod,
+      paymentDate: body.paymentDate ?? now(),
+    })),
+  ],
+  [
+    'POST expenses/:id/cancel',
+    'EXPENSE_CREATE',
+    moveTo('expenses', ['PENDING', 'PARTIALLY_PAID', 'OVERDUE'], 'CANCELLED'),
+  ],
+  ['GET expense-categories', 'EXPENSE_READ', () => db['expense-categories']],
+  [
+    'POST expense-categories',
+    'EXPENSE_CREATE',
+    ({ body }) => {
+      required(body, 'name', 'expenseType');
+      return add('expense-categories', { ...pick(body, 'name', 'description', 'expenseType'), active: true });
+    },
+  ],
+  ['GET recurring-expenses', 'EXPENSE_READ', paged('recurring-expenses')],
+  [
+    'POST recurring-expenses',
+    'EXPENSE_CREATE',
+    ({ body }) => {
+      required(body, 'categoryId', 'description', 'amount', 'frequency', 'startDate');
+      return add('recurring-expenses', {
+        categoryId: Number(body.categoryId),
+        ...pick(body, 'description', 'amount', 'frequency', 'startDate', 'endDate'),
+        nextDueDate: body.startDate,
+        active: true,
+      });
+    },
+  ],
+  [
+    'PATCH recurring-expenses/:id/status',
+    'EXPENSE_CREATE',
+    ({ params: [id] }) => {
+      const row = find('recurring-expenses', id);
+      return Object.assign(row, { active: !row.active });
+    },
+  ],
+
+  ['GET employees', 'USER_MANAGE', paged('employees')],
+  ['GET employees/:id', 'USER_MANAGE', one('employees')],
+  [
+    'POST employees',
+    'USER_MANAGE',
+    ({ body }) => {
+      required(body, 'firstName', 'lastName');
+      return add('employees', {
+        ...pick(body, 'firstName', 'lastName', 'phone', 'email', 'address', 'hireDate', 'notes'),
+        terminationDate: null,
+        employmentStatus: 'ACTIVE',
+        createdAt: now(),
+        updatedAt: now(),
+      });
+    },
+  ],
+  [
+    'PUT employees/:id',
+    'USER_MANAGE',
+    ({ params: [id], body }) =>
+      update(find('employees', id), body, [
+        'firstName',
+        'lastName',
+        'phone',
+        'email',
+        'address',
+        'hireDate',
+        'terminationDate',
+        'employmentStatus',
+        'notes',
+      ]),
+  ],
+  ['GET payroll', 'PAYROLL_MANAGE', paged('payroll')],
+  ['GET payroll/:id', 'PAYROLL_MANAGE', one('payroll')],
+  [
+    'POST payroll',
+    'PAYROLL_MANAGE',
+    ({ body }) => {
+      required(body, 'employeeId', 'periodMonth', 'periodYear', 'paymentMethod');
+      const employeeId = Number(body.employeeId);
+      const { periodMonth, periodYear } = body;
+      const same = (row) =>
+        row.employeeId === employeeId && row.periodMonth === periodMonth && row.periodYear === periodYear;
+      if (db.payroll.some(same)) {
+        throw conflict('DUPLICATE_PAYROLL', 'Payroll already exists for this period');
+      }
+      const record = db.salaryRecords.find((row) => row.employeeId === employeeId && row.active);
+      if (!record) throw new ApiError(400, 'NO_SALARY', 'No active salary record');
+      const [bonuses, deductions] = [body.bonuses ?? 0, body.deductions ?? 0];
+      return add('payroll', {
+        employeeId,
+        periodMonth,
+        periodYear,
+        baseAmount: record.baseSalary,
+        bonuses,
+        deductions,
+        netAmount: record.baseSalary + bonuses - deductions,
+        paymentDate: null,
+        status: 'PENDING',
+        ...pick(body, 'paymentMethod', 'notes'),
+        createdAt: now(),
+      });
+    },
+  ],
+  [
+    'POST payroll/:id/pay',
+    'PAYROLL_MANAGE',
+    moveTo('payroll', ['PENDING'], 'PAID', () => ({ paymentDate: today() })),
+  ],
+  [
+    'GET payroll/salary-records/:id',
+    'PAYROLL_MANAGE',
+    ({ params: [id] }) => db.salaryRecords.filter(({ employeeId }) => employeeId === Number(id)).reverse(),
+  ],
+  [
+    'POST payroll/salary-records',
+    'PAYROLL_MANAGE',
+    ({ body }) => {
+      required(body, 'employeeId', 'baseSalary', 'effectiveFrom');
+      const employeeId = Number(body.employeeId);
+      db.salaryRecords
+        .filter((row) => row.employeeId === employeeId && row.active)
+        .forEach((row) => Object.assign(row, { active: false, effectiveUntil: body.effectiveFrom }));
+      return add('salaryRecords', {
+        employeeId,
+        ...pick(body, 'baseSalary', 'effectiveFrom'),
+        effectiveUntil: null,
+        active: true,
+        createdAt: now(),
+      });
+    },
+  ],
+
+  ['GET cash-registers', 'EXPENSE_READ', () => db['cash-registers']],
+  [
+    'POST cash-registers',
+    'EXPENSE_CREATE',
+    ({ body }) => {
+      required(body, 'name', 'registerType');
+      return add('cash-registers', { ...pick(body, 'name', 'registerType'), active: true });
+    },
+  ],
+  ['GET cash-sessions', 'EXPENSE_READ', paged('cash-sessions')],
+  [
+    'POST cash-sessions/open',
+    'SALE_CREATE',
+    ({ body, user }) => {
+      required(body, 'cashRegisterId', 'openingBalance');
+      const cashRegisterId = Number(body.cashRegisterId);
+      const busy = (row) => row.cashRegisterId === cashRegisterId && row.status === 'OPEN';
+      if (db['cash-sessions'].some(busy)) {
+        throw conflict('SESSION_ALREADY_OPEN', 'Cash register already has an open session');
+      }
+      return add('cash-sessions', {
+        cashRegisterId,
+        openedBy: user.id,
+        openingBalance: body.openingBalance,
+        openedAt: now(),
+        ...pick({}, 'closingBalance', 'expectedBalance', 'difference', 'closedBy', 'closedAt'),
+        status: 'OPEN',
+      });
+    },
+  ],
+  [
+    'POST cash-sessions/:id/close',
+    'SALE_CREATE',
+    ({ params: [id], body, user }) => {
+      required(body, 'closingBalance');
+      const session = find('cash-sessions', id);
+      expectStatus(session, 'OPEN');
+      return Object.assign(session, {
+        closingBalance: body.closingBalance,
+        expectedBalance: session.openingBalance,
+        difference: body.closingBalance - session.openingBalance,
+        closedBy: user.id,
+        closedAt: now(),
+        status: 'CLOSED',
+      });
+    },
+  ],
+  ['GET cash/transactions', 'FINANCIAL_REPORT_READ', paged('cash/transactions')],
+
+  ['GET partners', 'PARTNERSHIP_MANAGE', () => db.partners],
+  [
+    'POST partners',
+    'PARTNERSHIP_MANAGE',
+    ({ body }) => {
+      required(body, 'name', 'ownershipPercentage');
+      return add('partners', {
+        ...pick(body, 'name', 'contactInformation', 'ownershipPercentage'),
+        active: true,
+      });
+    },
+  ],
+  [
+    'POST partners/:id/contributions',
+    'PARTNERSHIP_MANAGE',
+    ({ params: [id], body }) => {
+      required(body, 'amount', 'contributionDate', 'contributionType', 'paymentMethod');
+      add('contributions', { partnerId: Number(id), ...body });
+      return null;
+    },
+  ],
+  ['GET profit-distributions', 'PARTNERSHIP_MANAGE', paged('profit-distributions')],
+  ['POST profit-distributions', 'PARTNERSHIP_MANAGE', prepareDistribution],
+  [
+    'POST profit-distributions/:id/approve',
+    'PARTNERSHIP_MANAGE',
+    moveTo('profit-distributions', ['DRAFT'], 'APPROVED'),
+  ],
+  [
+    'POST profit-distributions/:id/pay',
+    'PARTNERSHIP_MANAGE',
+    moveTo('profit-distributions', ['APPROVED'], 'PAID'),
+  ],
+
+  ['GET audit-logs', 'AUDIT_READ', paged('audit-logs')],
+  ['GET audit-logs/:id', 'AUDIT_READ', one('audit-logs')],
+  ['GET users', 'USER_MANAGE', paged('users')],
+  ['GET users/:id', 'USER_MANAGE', one('users')],
+  [
+    'POST users',
+    'USER_MANAGE',
+    ({ body }) => {
+      required(body, 'username', 'password');
+      if (body.password.length < 8) throw invalid({ password: 'size must be between 8 and 2147483647' });
+      if (db.users.some(({ username }) => username === body.username)) {
+        throw conflict('USERNAME_TAKEN', `Username already in use: ${body.username}`);
+      }
+      return add('users', {
+        ...pick(body, 'username', 'email'),
+        employeeId: body.employeeId ? Number(body.employeeId) : null,
+        active: true,
+        lastLoginAt: null,
+        roles: body.roleNames ?? [],
+        createdAt: now(),
+      });
+    },
+  ],
+  [
+    'PUT users/:id',
+    'USER_MANAGE',
+    ({ params: [id], body }) => update(find('users', id), body, ['email', 'employeeId']),
+  ],
+  ['PATCH users/:id/status', 'USER_MANAGE', toggle('users')],
+  [
+    'PUT users/:id/roles',
+    'USER_MANAGE',
+    ({ params: [id], body }) => Object.assign(find('users', id), { roles: body.roleNames }),
+  ],
+  ['GET roles', 'USER_MANAGE', () => db.roles],
+  ['GET settings', 'USER_MANAGE', () => db.settings],
+].map(([route, permission, handle]) => {
+  const [method, path] = route.split(' ');
+  return { method, permission, handle, pattern: new RegExp(`^${path.replaceAll(':id', '(\\d+)')}$`) };
+});
+ROUTES.push({
+  method: 'PUT',
+  permission: 'USER_MANAGE',
+  pattern: /^settings\/([\w.]+)$/,
+  handle({ params: [key], body }) {
+    const setting = db.settings.find(({ settingKey }) => settingKey === key);
+    return Object.assign(setting, { settingValue: body.value });
+  },
+});
 
 // ---------------------------------------------------------------- authentication
-function issue(user, device, transport) {
-  const accessToken = randomUUID();
-  const refreshToken = randomUUID();
-  accessTokens.set(accessToken, { user, device, expires: Date.now() + ACCESS_TOKEN_MS });
-  refreshTokens.set(refreshToken, { user, device, transport });
-  return transport === 'body'
-    ? { body: { accessToken, refreshToken } }
-    : {
-        body: { accessToken },
-        cookie: `refresh=${refreshToken}; HttpOnly; SameSite=Strict; Path=${BASE}auth`,
-      };
+const permissionsOf = ({ roles }) => [...new Set(roles.flatMap((role) => ROLE_PERMISSIONS[role] ?? []))];
+function issue(user) {
+  const [accessToken, refreshToken] = [randomUUID(), randomUUID()];
+  accessTokens.set(accessToken, { user, expires: Date.now() + ACCESS_TOKEN_MS });
+  refreshTokens.set(refreshToken, user);
+  return {
+    accessToken,
+    refreshToken,
+    tokenType: 'Bearer',
+    expiresIn: ACCESS_TOKEN_MS / 1000,
+    userId: user.id,
+    username: user.username,
+    permissions: permissionsOf(user),
+  };
 }
-function assertTrusted({ user, device }) {
-  if (device.revoked) throw new ApiError(401, 'DEVICE_REVOKED', 'This device is no longer authorized.');
-  if (!user.active) throw new ApiError(401, 'USER_DISABLED', 'This account is disabled.');
+function revokeAll(user) {
+  for (const [token, owner] of refreshTokens) if (owner === user) refreshTokens.delete(token);
+  return null;
 }
-function authenticate(path, body, request) {
-  const cookie = /refresh=([\w-]+)/.exec(request.headers.cookie ?? '')?.[1];
-  if (path === 'auth/login') {
-    const user = db.users.find((row) => [row.username, row.email].includes(body.username));
-    if (!user || body.password !== PASSWORD) {
-      throw new ApiError(401, 'BAD_CREDENTIALS', 'Wrong username or password.');
-    }
-    let device = db.devices.find(({ id }) => id === body.deviceId);
-    if (!device) {
-      device = { id: body.deviceId, name: `Device ${body.deviceId.slice(0, 8)}`, revoked: false };
-      db.devices.push(device);
-    }
-    Object.assign(device, { userId: user.id, userName: user.fullName, lastSeenAt: now() });
-    assertTrusted({ user, device });
-    return issue(user, device, body.refreshTokenTransport);
+function login({ username, password }) {
+  const user = db.users.find((row) => row.username === username && row.active);
+  if (!user || password !== PASSWORD) {
+    throw new ApiError(401, 'INVALID_CREDENTIALS', 'Invalid username or password');
   }
-  const token = body.refreshToken ?? cookie;
-  const session = refreshTokens.get(token);
-  refreshTokens.delete(token);
-  if (path === 'auth/logout') return { status: 204, cookie: `refresh=; Max-Age=0; Path=${BASE}auth` };
-  if (!session) throw new ApiError(401, 'SESSION_EXPIRED', 'Your session has ended.');
-  assertTrusted(session);
-  return issue(session.user, session.device, session.transport);
+  user.lastLoginAt = now();
+  return issue(user);
+}
+/** Each refresh token works once. */
+function refresh({ refreshToken }) {
+  required({ refreshToken }, 'refreshToken');
+  const user = refreshTokens.get(refreshToken);
+  if (!user) throw new ApiError(401, 'INVALID_TOKEN', 'Refresh token not found');
+  refreshTokens.delete(refreshToken);
+  return issue(user);
 }
 
-// ---------------------------------------------------------------- routing
-const COLLECTIONS = Object.keys(db)
-  .filter((name) => Array.isArray(db[name]))
-  .sort((a, b) => b.length - a.length);
-function related(context, collection, id, name) {
-  const page = (rows) => list(rows, new URLSearchParams({ size: '500' }));
-  switch (`${collection}/${name}`) {
-    case 'products/movements':
-      return page(db['stock/movements'].filter((row) => row.productId === id));
-    case 'products/sales':
-      return page(
-        db.sales.flatMap((sale) =>
-          sale.items
-            .filter((item) => item.productId === id)
-            .map((item) => ({
-              ...item,
-              id: sale.id,
-              saleNumber: sale.saleNumber,
-              createdAt: sale.createdAt,
-            })),
-        ),
-      );
-    case 'employees/salaries':
-      need(context, 'PAYROLL_MANAGE');
-      return page(db['payroll/salaries'].filter((row) => row.employeeId === id));
-    case 'employees/payments':
-      need(context, 'PAYROLL_MANAGE');
-      return page(db['payroll/payments'].filter((row) => row.employeeId === id));
-    case 'expenses/payments':
-      return page(
-        db.expenses
-          .filter((row) => row.id === id && row.status === 'PAID')
-          .map((row) => ({ ...row, userName: context.user.fullName })),
-      );
-    case 'users/devices':
-      return page(db.devices.filter((row) => row.userId === id));
-    case 'sales/audit':
-    case 'expenses/audit':
-      return page(db['audit-logs'].filter((row) => row.entityId === id));
-    default:
-      return page([]);
-  }
-}
-function handle(context, method, path, query, body) {
-  switch (`${method} ${path}`) {
-    case 'GET auth/me':
-      return { ...context.user, permissions: permissionsOf(context.user) };
-    case 'GET dashboard':
-      need(context, 'DASHBOARD_VIEW');
-      return dashboard();
-    case 'GET finance/summary':
-      need(context, 'FINANCE_MANAGE');
-      return finance();
-    case 'GET payroll/summary': {
-      need(context, 'PAYROLL_MANAGE');
-      const { employeeSalaries, managerRemuneration } = finance();
-      return {
-        totalPayroll: employeeSalaries + managerRemuneration,
-        employeeSalaries,
-        managerRemuneration,
-        pendingPayments: db.employees.length - db['payroll/payments'].length,
-        completedPayments: db['payroll/payments'].length,
-      };
+function answer(request, path, query, body) {
+  if (request.method === 'POST' && path === 'auth/login') return login(body);
+  if (request.method === 'POST' && path === 'auth/refresh') return refresh(body);
+  const session = accessTokens.get(request.headers.authorization?.replace('Bearer ', ''));
+  // The real API refuses a missing or expired token with 403 and nothing else.
+  if (!session || session.expires < Date.now()) throw new ApiError(403, null, null);
+  for (const { method, permission, pattern, handle } of ROUTES) {
+    const match = method === request.method && pattern.exec(path);
+    if (match) {
+      if (permission && !permissionsOf(session.user).includes(permission)) {
+        throw new ApiError(403, 'ACCESS_DENIED', 'You do not have permission to perform this action');
+      }
+      return handle({ user: session.user, params: match.slice(1), query, body });
     }
-    case 'GET stock':
-      need(context, 'STOCK_VIEW');
-      return list(
-        db.products.map((row) => stockRow(visibleProduct(context, row))),
-        query,
-      );
-    case 'GET settings':
-      return db.settings;
-    case 'PUT settings':
-      need(context, 'SETTINGS_MANAGE');
-      return Object.assign(db.settings, body);
-    case 'POST sync/push':
-      need(context, 'SALE_CREATE');
-      return body.operations.map((operation) => applyOperation(context, operation));
-    case 'GET sync/pull':
-      return pull(context, query.get('cursor'));
   }
-  const exportMatch = /^reports\/exports\/([\w-]+)(\/file)?$/.exec(path);
-  if (exportMatch) return exportMatch[2] ? 'Mock export' : { id: exportMatch[1], status: 'READY' };
-  if (path.startsWith('reports/')) {
-    need(context, 'REPORT_VIEW');
-    return path.endsWith('/exports') ? { id: randomUUID(), status: 'RUNNING' } : report(path.split('/')[1]);
-  }
-
-  const collection = COLLECTIONS.find((name) => path === name || path.startsWith(`${name}/`));
-  if (!collection) throw new ApiError(404, 'NOT_FOUND', 'Unknown address.');
-  const [id, sub] = path.slice(collection.length + 1).split('/');
-  need(context, method === 'GET' ? (READ[collection] ?? MANAGE[collection]) : MANAGE[collection]);
-  const show = (row) => (collection === 'products' ? visibleProduct(context, row) : row);
-
-  if (method === 'GET') {
-    if (sub) return related(context, collection, id, sub);
-    if (id) return show(byId(collection, id));
-    const page = list(db[collection], query);
-    return { ...page, content: page.content.map(show) };
-  }
-  if (id && sub) {
-    const action = ACTIONS[`${collection}/${sub}`];
-    if (!action || method !== 'POST') throw new ApiError(404, 'NOT_FOUND', 'Unknown action.');
-    const row = byId(collection, id);
-    action(row, body, context);
-    audit(context, `${collection}_${sub}`.toUpperCase().replace(/\W/g, '_'), collection.toUpperCase(), id, {
-      newValues: body,
-    });
-    return row;
-  }
-  if (READ_ONLY.has(collection)) throw new ApiError(405, 'READ_ONLY', 'This data is read-only.');
-  if (method === 'PUT') {
-    const row = byId(collection, id);
-    const previousValues = Object.fromEntries(Object.keys(body).map((key) => [key, row[key]]));
-    touch(Object.assign(row, body));
-    if (body.categoryId) {
-      row.categoryName = [...db.categories, ...db['expense-categories']].find(
-        (category) => category.id === body.categoryId,
-      )?.name;
-    }
-    audit(context, 'UPDATE', collection.toUpperCase(), id, { previousValues, newValues: body });
-    return show(row);
-  }
-  const created = CREATE[collection] ? CREATE[collection](body, context) : body;
-  if (created === null) return db[collection][0];
-  const row = touch({ id: randomUUID(), ...created });
-  db[collection].unshift(row);
-  audit(context, 'CREATE', collection.toUpperCase(), row.id, { newValues: { ...created } });
-  return show(row);
+  throw new ApiError(500, 'INTERNAL_ERROR', 'An unexpected error occurred');
 }
 
 // ---------------------------------------------------------------- HTTP
@@ -732,41 +871,24 @@ async function readBody(request) {
   for await (const chunk of request) chunks.push(chunk);
   return chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : {};
 }
-function send(response, { status = 200, body, cookie }) {
-  const headers = { 'Content-Type': 'application/json', ...(cookie ? { 'Set-Cookie': cookie } : {}) };
-  response.writeHead(status, headers).end(body === undefined ? undefined : JSON.stringify(body));
-}
 
 createServer(async (request, response) => {
   const { pathname, searchParams } = new URL(request.url, 'http://localhost');
   if (!pathname.startsWith(BASE)) return serveStatic(pathname, response);
-  const path = pathname.slice(BASE.length);
+  const send = (status, body) =>
+    response
+      .writeHead(status, { 'Content-Type': 'application/json' })
+      .end(body && JSON.stringify({ ...body, timestamp: now() }));
   try {
-    const body = await readBody(request);
-    if (['auth/login', 'auth/refresh', 'auth/logout'].includes(path)) {
-      return send(response, authenticate(path, body, request));
-    }
-    const context = accessTokens.get(request.headers.authorization?.replace('Bearer ', ''));
-    if (!context || context.expires < Date.now()) {
-      throw new ApiError(401, 'TOKEN_EXPIRED', 'Your session has ended.');
-    }
-    assertTrusted(context);
-    const key = request.headers['idempotency-key'];
-    if (key && idempotent.has(key)) return send(response, { body: idempotent.get(key) });
-    const result = handle(context, request.method, path, searchParams, body);
-    if (key) idempotent.set(key, structuredClone(result));
-    return send(response, { body: result });
+    const data = answer(request, pathname.slice(BASE.length), searchParams, await readBody(request));
+    return send(200, { success: true, data });
   } catch (error) {
-    const known = error instanceof ApiError;
-    if (!known) console.error(error);
-    return send(response, {
-      status: known ? error.status : 500,
-      body: {
-        code: error.code,
-        message: known ? error.message : 'Internal error',
-        fieldErrors: error.fieldErrors,
-      },
-    });
+    if (!(error instanceof ApiError)) {
+      console.error(error);
+      return send(500, { success: false, error: { code: 'INTERNAL_ERROR', message: 'Internal error' } });
+    }
+    const { status, code, message, details } = error;
+    return send(status, code && { success: false, error: { code, message, details } });
   }
 }).listen(Number(options.port), '127.0.0.1', () =>
   console.log(`Mock API on http://localhost:${options.port} (admin, manager, cashier / ${PASSWORD})`),

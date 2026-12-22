@@ -34,13 +34,6 @@
                   @case ('status') {
                     <cdv-status-badge [status]="value" />
                   }
-                  @case ('image') {
-                    @if (value) {
-                      <img [src]="value" [alt]="heading()" />
-                    } @else {
-                      —
-                    }
-                  }
                   @default {
                     {{ value | cdvValue: item.format }}
                   }

@@ -1,27 +1,23 @@
-/** Mirrors the backend RBAC authorities. The UI only uses them for presentation. */
+/** The backend's authorities. The UI only uses them for presentation: the backend decides. */
 export const PERMISSIONS = {
-  dashboardView: 'DASHBOARD_VIEW',
-  productView: 'PRODUCT_VIEW',
-  productManage: 'PRODUCT_MANAGE',
-  costView: 'COST_VIEW',
+  productView: 'PRODUCT_READ',
+  productCreate: 'PRODUCT_CREATE',
+  productUpdate: 'PRODUCT_UPDATE',
+  /** Also covers reading sales: the backend has no separate authority for it. */
   saleCreate: 'SALE_CREATE',
-  saleView: 'SALE_VIEW',
   saleCancel: 'SALE_CANCEL',
-  stockView: 'STOCK_VIEW',
+  stockView: 'STOCK_READ',
   stockAdjust: 'STOCK_ADJUST',
+  /** Counting and validating: the backend does not separate them. */
   inventoryManage: 'INVENTORY_MANAGE',
-  inventoryValidate: 'INVENTORY_VALIDATE',
-  purchaseManage: 'PURCHASE_MANAGE',
-  employeeManage: 'EMPLOYEE_MANAGE',
-  financeManage: 'FINANCE_MANAGE',
+  expenseView: 'EXPENSE_READ',
+  expenseCreate: 'EXPENSE_CREATE',
   payrollManage: 'PAYROLL_MANAGE',
-  cashManage: 'CASH_MANAGE',
+  reportView: 'FINANCIAL_REPORT_READ',
   partnershipManage: 'PARTNERSHIP_MANAGE',
-  reportView: 'REPORT_VIEW',
-  auditView: 'AUDIT_VIEW',
+  auditView: 'AUDIT_READ',
+  /** Accounts, roles, employees and settings. */
   userManage: 'USER_MANAGE',
-  settingsManage: 'SETTINGS_MANAGE',
-  syncResolve: 'SYNC_RESOLVE',
 } as const;
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];

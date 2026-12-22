@@ -42,11 +42,11 @@ describe('sales', () => {
   it('reports a failure when the device cannot store the sale', async () => {
     cart.add(aProduct());
     // Creates the device identifier first, so the failure hits the sale itself.
-    await sales.register(cart.lines(), { method: 'CARD', amountReceived: 10_000 });
+    await sales.register(cart.lines(), { method: 'BANK_CARD', amountReceived: 10_000 });
     database.failure = new Error('Disk full');
-    await expect(sales.register(cart.lines(), { method: 'CARD', amountReceived: 10_000 })).rejects.toThrow(
-      'Disk full',
-    );
+    await expect(
+      sales.register(cart.lines(), { method: 'BANK_CARD', amountReceived: 10_000 }),
+    ).rejects.toThrow('Disk full');
     database.failure = null;
     expect(await sales.deviceSales()).toHaveLength(1);
   });

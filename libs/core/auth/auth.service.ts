@@ -5,12 +5,8 @@ import { type Observable, defer, finalize, firstValueFrom, from, of, shareReplay
 import { AppError, toAppError } from '../network/app-error';
 import { NetworkMonitor, RefreshTokenVault } from '../platform';
 import { AuthApiService } from './auth-api.service';
-import { DeviceService } from './device.service';
 import { OfflineVaultService } from './offline-vault.service';
 import { SessionStore } from './session.store';
-
-/** Backend codes meaning the device itself is no longer trusted. */
-const REVOCATION_CODES = new Set(['DEVICE_REVOKED', 'USER_DISABLED']);
 
 @Injectable({ providedIn: 'root' })
 export class AuthService {
@@ -18,36 +14,36 @@ export class AuthService {
   private readonly session = inject(SessionStore);
   private readonly offlineVault = inject(OfflineVaultService);
   private readonly tokenVault = inject(RefreshTokenVault);
-  private readonly device = inject(DeviceService);
   private readonly network = inject(NetworkMonitor);
   private readonly router = inject(Router);
 
-  private token: string | null = null;
-  private refreshing: Observable<string> | null = null;
+  private refreshing: Observable<TokenResponse> | null = null;
+  private tokens: TokenResponse | null = null;
 
   accessToken(): string | null {
-    return this.token;
+    return this.tokens?.accessToken ?? null;
   }
 
   async login(credentials: Credentials, rememberDevice: boolean): Promise<void> {
     if (!this.network.online()) {
       return this.loginOffline(credentials);
     }
+    let tokens: TokenResponse;
     try {
-      await this.acceptTokens(
-        await firstValueFrom(this.api.login(credentials, await this.device.id(), rememberDevice)),
-      );
+      tokens = await firstValueFrom(this.api.login(credentials));
     } catch (error) {
       const appError = toAppError(error);
       if (appError.transient) {
-        return this.loginOffline(credentials);
+        // The password may be right: blame the connection, not the person.
+        return this.loginOffline(credentials).catch(() => Promise.reject(appError));
       }
-      await this.handleRevocation(appError);
       throw appError;
     }
-    const profile = await firstValueFrom(this.api.profile());
+    this.offlineVault.close();
+    await this.acceptTokens(tokens);
+    const profile = await firstValueFrom(this.api.profile(tokens));
     if (rememberDevice) {
-      await this.offlineVault.seal(credentials, profile);
+      await this.offlineVault.seal(credentials, profile, this.sealable(tokens));
     } else {
       await this.offlineVault.remove(credentials.username);
     }
@@ -61,10 +57,10 @@ export class AuthService {
     }
     const previous = this.session.user();
     try {
-      await firstValueFrom(this.refreshAfter(this.token));
-      const profile = await firstValueFrom(this.api.profile());
+      const tokens = await firstValueFrom(this.refreshAfter(this.accessToken()));
+      const profile = await firstValueFrom(this.api.profile(tokens));
       if (previous && !sameUser(previous, profile)) {
-        // The cookie belongs to someone else than the person working offline.
+        // The stored token belongs to someone else than the person working offline.
         await this.endSession();
         return;
       }
@@ -75,12 +71,12 @@ export class AuthService {
   }
 
   /**
-   * Returns a token newer than `stale`. Concurrent callers share one refresh request, and a caller
+   * Returns tokens newer than `stale`. Concurrent callers share one refresh request, and a caller
    * whose token was already replaced gets the current one without another request.
    */
-  refreshAfter(stale: string | null): Observable<string> {
-    if (this.token && this.token !== stale) {
-      return of(this.token);
+  refreshAfter(stale: string | null): Observable<TokenResponse> {
+    if (this.tokens && this.tokens.accessToken !== stale) {
+      return of(this.tokens);
     }
     return (this.refreshing ??= defer(() => from(this.refresh())).pipe(
       finalize(() => (this.refreshing = null)),
@@ -89,59 +85,61 @@ export class AuthService {
   }
 
   async logout(): Promise<void> {
-    const refreshToken = await this.tokenVault.read();
-    if (this.network.online()) {
+    if (this.network.online() && this.tokens) {
       // Best effort: the local session must end even when the server cannot be told.
-      await firstValueFrom(this.api.logout(refreshToken)).catch(() => undefined);
+      await firstValueFrom(this.api.logout(), { defaultValue: undefined }).catch(() => undefined);
     }
     await this.endSession();
   }
 
   private async loginOffline(credentials: Credentials): Promise<void> {
-    const profile = await this.offlineVault.open(credentials);
-    if (!profile) {
+    const grant = await this.offlineVault.open(credentials);
+    if (!grant) {
       throw new AppError(
         'authentication',
         $localize`Offline sign-in is not possible. Check your password, or connect to the Internet if you have not signed in on this device recently.`,
       );
     }
-    this.session.start(profile, 'offline');
+    if (grant.refreshToken) {
+      await this.tokenVault.write(grant.refreshToken);
+    }
+    this.session.start(grant.profile, 'offline');
   }
 
-  private async refresh(): Promise<string> {
+  private async refresh(): Promise<TokenResponse> {
     try {
-      const tokens = await firstValueFrom(
-        this.api.refresh(await this.device.id(), await this.tokenVault.read()),
-      );
-      return await this.acceptTokens(tokens);
+      const refreshToken = await this.tokenVault.read();
+      if (!refreshToken) {
+        throw new AppError('authentication', $localize`Your session has ended. Please sign in again.`);
+      }
+      const tokens = await firstValueFrom(this.api.refresh(refreshToken));
+      await this.acceptTokens(tokens);
+      return tokens;
     } catch (error) {
       const appError = toAppError(error);
       if (!appError.transient) {
-        await this.handleRevocation(appError);
         await this.endSession();
       }
       throw appError;
     }
   }
 
-  private async acceptTokens(tokens: TokenResponse): Promise<string> {
-    this.token = tokens.accessToken;
-    if (tokens.refreshToken) {
-      await this.tokenVault.write(tokens.refreshToken);
-    }
-    return tokens.accessToken;
+  private async acceptTokens(tokens: TokenResponse): Promise<void> {
+    this.tokens = tokens;
+    await this.tokenVault.write(tokens.refreshToken);
+    // The previous refresh token no longer works, so the sealed copy has to follow.
+    await this.offlineVault.renew(this.sealable(tokens));
   }
 
-  private async handleRevocation(error: AppError): Promise<void> {
-    if (error.code && REVOCATION_CODES.has(error.code)) {
-      await this.offlineVault.clear();
-    }
+  private sealable({ refreshToken }: TokenResponse): string | undefined {
+    return this.tokenVault.persistent ? undefined : refreshToken;
   }
 
   /** Unsynchronized work is deliberately left in the local database. */
   private async endSession(): Promise<void> {
     const wasAuthenticated = this.session.authenticated();
-    this.token = null;
+    this.tokens = null;
+    this.offlineVault.close();
     await this.tokenVault.write(null);
     this.session.clear();
     if (wasAuthenticated) {

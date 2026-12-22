@@ -1,34 +1,45 @@
-import { Injectable, computed, inject, signal } from '@angular/core';
-import { API_PATHS, Clock, SessionStore } from '@cave/core';
-import { ResourceApiService } from '@cave/data-access';
-import type { AppNotification } from '@cave/domain';
-import { firstValueFrom } from 'rxjs';
+import { Injectable, computed, inject, linkedSignal, signal } from '@angular/core';
+import { Clock, SessionStore } from '@cave/core';
+import { type AppNotification, PERMISSIONS, stockStatus } from '@cave/domain';
+import { CatalogueStore } from './catalogue.store';
 
-/** Business notifications come from the backend, already filtered by the user's permissions. */
+const MAX_EVENTS = 10;
+
+/** The backend has no notifications: these come from the synchronization and the local stock. */
 @Injectable({ providedIn: 'root' })
 export class NotificationStore {
-  private readonly api = inject(ResourceApiService);
   private readonly session = inject(SessionStore);
   private readonly clock = inject(Clock);
+  private readonly catalogue = inject(CatalogueStore);
 
-  private readonly business = signal<readonly AppNotification[]>([]);
-  private readonly local = signal<readonly AppNotification[]>([]);
+  private readonly events = signal<readonly AppNotification[]>([]);
+  private readonly lowStockCount = computed(() =>
+    this.session.can(PERMISSIONS.stockView)
+      ? this.catalogue.products().filter((product) => stockStatus(product) !== 'AVAILABLE').length
+      : 0,
+  );
+  /** Renewed, and unread again, only when the number of products changes. */
+  private readonly lowStock = linkedSignal<number, AppNotification | null>({
+    source: this.lowStockCount,
+    computation: (count) =>
+      count === 0
+        ? null
+        : {
+            id: 'low-stock',
+            severity: 'warning',
+            message: $localize`Products low on stock or out of stock: ${count}:count:`,
+            createdAt: this.clock.now(),
+            read: false,
+          },
+  });
 
-  readonly notifications = computed(() => [...this.local(), ...this.business()]);
+  readonly notifications = computed(() => {
+    const lowStock = this.lowStock();
+    return lowStock ? [...this.events(), lowStock] : this.events();
+  });
   readonly unreadCount = computed(() => this.notifications().filter(({ read }) => !read).length);
 
-  async refresh(): Promise<void> {
-    if (this.session.mode() !== 'online') {
-      return;
-    }
-    try {
-      this.business.set(await firstValueFrom(this.api.all<AppNotification>(API_PATHS.notifications)));
-    } catch {
-      // Notifications are secondary: keep the previous ones and try again after the next sync.
-    }
-  }
-
-  addLocal(severity: AppNotification['severity'], message: string): void {
+  add(severity: AppNotification['severity'], message: string): void {
     const notification = {
       id: this.clock.uuid(),
       severity,
@@ -36,20 +47,18 @@ export class NotificationStore {
       createdAt: this.clock.now(),
       read: false,
     };
-    this.local.update((existing) => [
+    this.events.update((existing) => [
       notification,
-      ...existing.filter((other) => other.message !== message).slice(0, 9),
+      ...existing.filter((other) => other.message !== message).slice(0, MAX_EVENTS - 1),
     ]);
   }
 
   markAllRead(): void {
-    const read = (items: readonly AppNotification[]) => items.map((item) => ({ ...item, read: true }));
-    this.local.update(read);
-    this.business.update(read);
+    this.events.update((items) => items.map((item) => ({ ...item, read: true })));
+    this.lowStock.update((item) => item && { ...item, read: true });
   }
 
   clear(): void {
-    this.local.set([]);
-    this.business.set([]);
+    this.events.set([]);
   }
 }

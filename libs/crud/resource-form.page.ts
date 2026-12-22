@@ -3,7 +3,7 @@ import { type FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
 import { APP_CONFIG, SessionStore, toAppError } from '@cave/core';
-import { ResourceApiService } from '@cave/data-access';
+import { ResourceApiService, SyncEngineService } from '@cave/data-access';
 import type { Identifiable } from '@cave/domain';
 import {
   ErrorStateComponent,
@@ -14,9 +14,10 @@ import {
   PageHeaderComponent,
   buildForm,
   errorMessage,
+  readChanges,
   readForm,
 } from '@cave/shared';
-import { firstValueFrom } from 'rxjs';
+import { type Observable, firstValueFrom } from 'rxjs';
 import { ReferenceDataService } from './reference-data.service';
 import { type ResourceDefinition, hasDetails } from './resource';
 import { Submission } from './submission';
@@ -43,6 +44,7 @@ export class ResourceFormPage {
   private readonly api = inject(ResourceApiService);
   private readonly references = inject(ReferenceDataService);
   private readonly session = inject(SessionStore);
+  private readonly sync = inject(SyncEngineService);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   protected readonly submission = inject(Submission);
@@ -50,6 +52,7 @@ export class ResourceFormPage {
 
   protected readonly form = signal<FormGroup | null>(null);
   protected readonly options = signal<Readonly<Record<string, readonly Option[]>>>({});
+  private original: Readonly<Record<string, unknown>> = {};
   protected readonly error = signal<string | null>(null);
   protected readonly heading = computed(() =>
     this.id()
@@ -58,7 +61,8 @@ export class ResourceFormPage {
   );
   protected readonly fields = computed<readonly FieldDef[]>(() =>
     (this.definition().form?.fields ?? []).filter(
-      ({ createOnly, permission }) => !(createOnly && this.id()) && this.session.can(permission),
+      ({ createOnly, updateOnly, permission }) =>
+        !(this.id() ? createOnly : updateOnly) && this.session.can(permission),
     ),
   );
 
@@ -80,7 +84,8 @@ export class ResourceFormPage {
         id ? firstValueFrom(this.api.get<Identifiable>(`${endpoint}/${id}`)) : undefined,
       ]);
       this.options.set(options);
-      this.form.set(buildForm(this.fields(), { ...record }, form?.validators));
+      this.original = { ...record };
+      this.form.set(buildForm(this.fields(), this.original, form?.validators));
     } catch (error) {
       this.error.set(toAppError(error).message);
     }
@@ -99,20 +104,29 @@ export class ResourceFormPage {
       form.markAllAsTouched();
       return;
     }
-    const { endpoint } = this.definition();
+    const { endpoint, form: settings, affectsCatalogue } = this.definition();
     const id = this.id();
-    const body = readForm(this.fields(), form);
-    const saved = await this.submission.send(
-      body,
-      (key) =>
-        id
-          ? this.api.put<Identifiable>(`${endpoint}/${id}`, body, key)
-          : this.api.post<Identifiable>(endpoint, body, key),
-      { form, success: $localize`Saved` },
-    );
+    const request = id ? this.update(form, `${endpoint}/${id}`) : this.create(form, settings?.createPath);
+    const saved = request && (await this.submission.send(() => request, { form, success: $localize`Saved` }));
     if (saved) {
+      if (affectsCatalogue) {
+        await this.sync.run();
+      }
       const target = id ? '..' : hasDetails(this.definition()) ? `../${saved.value.id}` : '..';
       await this.router.navigate([target], { relativeTo: this.route });
     }
+  }
+
+  private create(form: FormGroup, path = this.definition().endpoint): Observable<Identifiable> {
+    return this.api.post<Identifiable>(path, readForm(this.fields(), form));
+  }
+
+  private update(form: FormGroup, path: string): Observable<Identifiable> | null {
+    const { body, notErasable } = readChanges(this.fields(), form, this.original);
+    for (const field of notErasable) {
+      form.get(field)?.setErrors({ server: $localize`This value can be changed, but not removed.` });
+      form.get(field)?.markAsTouched();
+    }
+    return notErasable.length > 0 ? null : this.api.put<Identifiable>(path, body);
   }
 }

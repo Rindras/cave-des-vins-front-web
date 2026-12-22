@@ -1,21 +1,24 @@
 import { HttpTestingController, type TestRequest } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { LocalDatabase, NetworkMonitor, SessionStore } from '@cave/core';
-import type { PendingOperation, Sale, SyncAcknowledgment, SyncChanges } from '@cave/domain';
+import type { InventorySession, Sale, SyncChanges } from '@cave/domain';
 import { type FakeNetwork, type MemoryDatabase, aProduct, aUser, provideTesting, until } from '@cave/testing';
+import type { MockInstance } from 'vitest';
+import { CatalogueApiService } from './catalogue-api.service';
 import { OperationQueueService } from './operation-queue.service';
 import { SyncEngineService } from './sync-engine.service';
 
-const PUSH = '/api/v1/sync/push';
-const PULL = '/api/v1/sync/pull';
+const SALES = '/api/v1/sales';
+const PAYMENTS = '/api/v1/payments';
 const NO_CHANGES: SyncChanges = {
   cursor: '1',
-  hasMore: false,
   products: [],
   categories: [],
   deletedProductIds: [],
   deletedCategoryIds: [],
 };
+const refusal = (code: string, message = 'No') => ({ success: false, error: { code, message } });
+const CONFLICT = { status: 409, statusText: 'Conflict' };
 
 describe('SyncEngineService', () => {
   let http: HttpTestingController;
@@ -23,6 +26,7 @@ describe('SyncEngineService', () => {
   let queue: OperationQueueService;
   let database: MemoryDatabase;
   let session: SessionStore;
+  let changes: MockInstance<CatalogueApiService['changes']>;
 
   beforeEach(() => {
     TestBed.configureTestingModule({ providers: provideTesting() });
@@ -32,14 +36,18 @@ describe('SyncEngineService', () => {
     database = TestBed.inject(LocalDatabase) as MemoryDatabase;
     session = TestBed.inject(SessionStore);
     session.start(aUser(), 'online');
+    changes = vi.spyOn(TestBed.inject(CatalogueApiService), 'changes').mockResolvedValue(NO_CHANGES);
   });
   afterEach(() => http.verify());
 
-  async function enqueueSale(id: string, quantity = 1): Promise<void> {
+  async function enqueueSale(id: string, quantity = 1, productId = 'product-1'): Promise<void> {
     const sale = {
       id,
       saleNumber: `TMP-${id}`,
-      items: [{ productId: 'product-1', quantity }],
+      items: [{ productId, productName: 'Rosé', quantity, discount: 0 }],
+      createdAt: '2026-03-01T10:00:00.000Z',
+      total: 10_000,
+      paymentMethod: 'CASH',
       status: 'COMPLETED',
       syncStatus: 'PENDING',
     } as unknown as Sale;
@@ -56,22 +64,43 @@ describe('SyncEngineService', () => {
     return found[0];
   }
 
-  const operationsIn = (request: TestRequest) =>
-    (request.request.body as { operations: PendingOperation[] }).operations;
+  const recorded = (operationUuid: unknown, totalAmount = 10_000) => ({
+    id: 5,
+    saleNumber: 'S-1',
+    operationUuid,
+    saleDate: '2026-03-01T13:00:00',
+    totalAmount,
+  });
+  const uuidOf = (request: TestRequest) => (request.request.body as { operationUuid: string }).operationUuid;
 
-  function acknowledge(request: TestRequest, ack: Omit<SyncAcknowledgment, 'operationUuid'>): void {
-    request.flush(operationsIn(request).map(({ operationUuid }) => ({ operationUuid, ...ack })));
+  /** Answers the whole exchange of one sale. */
+  async function accept(totalAmount?: number): Promise<void> {
+    const sale = await next(SALES);
+    sale.flush(recorded(uuidOf(sale), totalAmount));
+    (await next(`${SALES}/5/payments`)).flush([]);
+    (await next(PAYMENTS)).flush({ id: 1 });
   }
 
-  it('sends the sale, records the official number and keeps stock right before the pull', async () => {
+  it('sends the sale then its payment, and keeps stock right before the pull', async () => {
     await database.repository('products').save(aProduct({ availableStock: 10 }));
     await enqueueSale('a', 3);
+    changes.mockImplementation(({ products }) => {
+      expect(products[0].availableStock).toBe(7);
+      return Promise.resolve(NO_CHANGES);
+    });
     const run = engine.run();
-    acknowledge(await next(PUSH), { outcome: 'APPLIED', reference: 'S-1' });
-    const pull = await next(PULL);
-    expect((await database.repository('products').getById('product-1'))?.availableStock).toBe(7);
-    pull.flush(NO_CHANGES);
+    const sale = await next(SALES);
+    expect(sale.request.body).toMatchObject({
+      saleDate: '2026-03-01T13:00:00.000',
+      items: [{ productId: 'product-1', quantity: 3, discountAmount: 0 }],
+    });
+    sale.flush(recorded(uuidOf(sale)));
+    (await next(`${SALES}/5/payments`)).flush([]);
+    const payment = await next(PAYMENTS);
+    expect(payment.request.body).toMatchObject({ saleId: '5', paymentMethod: 'CASH', amount: 10_000 });
+    payment.flush({ id: 1 });
     await run;
+    expect(changes).toHaveBeenCalledTimes(1);
     expect(await database.repository('sales').getById('a')).toMatchObject({
       saleNumber: 'S-1',
       syncStatus: 'SYNCED',
@@ -80,37 +109,58 @@ describe('SyncEngineService', () => {
     expect(engine.state()).toBe('SYNCED');
   });
 
-  it('repeats an interrupted push with the same UUID and accepts the duplicate answer', async () => {
+  it.each([
+    ['adds the payment that was missing', [], 1],
+    ['does not pay twice', [{ id: 1 }], 0],
+  ])('recognises a sale whose answer was lost, and %s', async (_case, payments, created) => {
     await enqueueSale('a');
     const first = engine.run();
-    const lost = await next(PUSH);
-    const [{ operationUuid }] = operationsIn(lost);
+    const lost = await next(SALES);
+    const operationUuid = uuidOf(lost);
     lost.error(new ProgressEvent('error'));
     await first;
     expect(engine.state()).toBe('ERROR');
     expect(queue.operations()[0]).toMatchObject({ status: 'PENDING', operationUuid });
 
     const second = engine.run();
-    const repeated = await next(PUSH);
-    expect(operationsIn(repeated)[0].operationUuid).toBe(operationUuid);
-    acknowledge(repeated, { outcome: 'DUPLICATE', reference: 'S-1' });
-    (await next(PULL)).flush(NO_CHANGES);
+    const repeated = await next(SALES);
+    expect(uuidOf(repeated)).toBe(operationUuid);
+    repeated.flush(refusal('DUPLICATE_OPERATION'), CONFLICT);
+    (await next(SALES)).flush({ content: [recorded(operationUuid)], totalElements: 1, last: true });
+    (await next(`${SALES}/5/payments`)).flush(payments);
+    if (created) {
+      (await next(PAYMENTS)).flush({ id: 1 });
+    }
     await second;
     expect(queue.operations()).toEqual([]);
   });
 
-  it('keeps a conflicting operation until someone retries or gives it up', async () => {
+  it('warns when the server recorded another total than the one collected', async () => {
+    const warnings: (string | undefined)[] = [];
+    engine.events.subscribe(({ type, message }) => type === 'warning' && warnings.push(message));
     await enqueueSale('a');
     const run = engine.run();
-    acknowledge(await next(PUSH), { outcome: 'CONFLICT', message: 'Insufficient stock' });
-    (await next(PULL)).flush(NO_CHANGES);
+    await accept(12_000);
+    await run;
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain('12000');
+    expect(queue.operations()).toEqual([]);
+  });
+
+  it('keeps a conflicting operation until someone retries or gives it up', async () => {
+    await enqueueSale('a', 1, '1');
+    const run = engine.run();
+    (await next(SALES)).flush(
+      refusal('INSUFFICIENT_STOCK', 'Insufficient stock for product id: 1, available: 0'),
+      CONFLICT,
+    );
     await run;
     expect(engine.state()).toBe('CONFLICT');
-    expect(queue.operations()[0]).toMatchObject({ status: 'CONFLICT', lastError: 'Insufficient stock' });
+    expect(queue.operations()[0].status).toBe('CONFLICT');
+    expect(queue.operations()[0].lastError).toBe('Not enough stock of Rosé.');
 
-    const again = engine.run();
-    (await next(PULL)).flush(NO_CHANGES);
-    await again;
+    // Not sent again by itself.
+    await engine.run();
 
     await queue.discard(queue.operations()[0], 'Broken bottle');
     expect(queue.operations()).toEqual([]);
@@ -124,8 +174,7 @@ describe('SyncEngineService', () => {
     await enqueueSale('a');
     for (let attempt = 0; attempt < 5; attempt++) {
       const run = engine.run();
-      acknowledge(await next(PUSH), { outcome: 'RETRY' });
-      (await next(PULL)).flush(NO_CHANGES);
+      (await next(SALES)).flush(refusal('INTERNAL_ERROR'), { status: 500, statusText: 'Error' });
       await run;
     }
     expect(queue.failedCount()).toBe(1);
@@ -136,16 +185,14 @@ describe('SyncEngineService', () => {
   it('never runs twice at once, and picks up work queued meanwhile', async () => {
     await enqueueSale('a');
     const first = engine.run();
-    const push = await next(PUSH);
+    const push = await next(SALES);
     await enqueueSale('b');
     const second = engine.run();
-    acknowledge(push, { outcome: 'APPLIED' });
-    (await next(PULL)).flush(NO_CHANGES);
-    const followUp = await next(PUSH);
-    expect(operationsIn(followUp).map(({ entityId }) => entityId)).toEqual(['b']);
-    acknowledge(followUp, { outcome: 'APPLIED' });
-    (await next(PULL)).flush(NO_CHANGES);
+    push.flush(recorded(uuidOf(push)));
+    (await next(`${SALES}/5/payments`)).flush([{ id: 1 }]);
+    await accept();
     await Promise.all([first, second]);
+    expect(queue.operations()).toEqual([]);
   });
 
   it('resends operations left in progress by a crash', async () => {
@@ -154,8 +201,7 @@ describe('SyncEngineService', () => {
       { store: 'operations', type: 'put', value: { ...queue.operations()[0], status: 'PROCESSING' } },
     ]);
     const run = engine.run();
-    acknowledge(await next(PUSH), { outcome: 'APPLIED' });
-    (await next(PULL)).flush(NO_CHANGES);
+    await accept();
     await run;
     expect(queue.operations()).toEqual([]);
   });
@@ -163,21 +209,42 @@ describe('SyncEngineService', () => {
   it("never sends another user's work", async () => {
     await enqueueSale('a');
     session.start(aUser([], 'user-2'), 'online');
-    const run = engine.run();
-    (await next(PULL)).flush(NO_CHANGES);
-    await run;
+    await engine.run();
     expect(queue.waitingCount()).toBe(1);
   });
 
-  it('follows the pull cursor and applies deletions', async () => {
-    await database.repository('products').save(aProduct({ id: 'old' }));
+  it('sends an inventory once, even when a first attempt was interrupted', async () => {
+    const session = { id: 'local-1', items: [{ productId: '1', physicalQuantity: 4 }] };
+    await queue.enqueue(
+      { operationType: 'INVENTORY_SUBMIT', entityType: 'INVENTORY', entityId: 'local-1', payload: session },
+      { store: 'inventories', type: 'put', value: session as unknown as InventorySession },
+    );
     const run = engine.run();
-    (await next(PULL)).flush({ ...NO_CHANGES, cursor: '5', hasMore: true, products: [aProduct()] });
-    const page = await next(PULL);
-    expect(page.request.params.get('cursor')).toBe('5');
-    page.flush({ ...NO_CHANGES, cursor: '6', deletedProductIds: ['old'] });
+    (await next('/api/v1/inventories')).flush({
+      content: [{ id: 8, inventoryNumber: 'I-8', status: 'DRAFT', notes: 'Device count local-1' }],
+      totalElements: 1,
+      last: true,
+    });
+    const items = await next('/api/v1/inventories/8/items');
+    expect(items.request.body).toEqual({ items: [{ productId: '1', countedQuantity: 4 }] });
+    items.flush({});
+    (await next('/api/v1/inventories/8/start')).flush({});
     await run;
+    expect(queue.operations()).toEqual([]);
+  });
+
+  it('saves the changes with their cursor, and applies deletions', async () => {
+    await database.repository('products').save(aProduct({ id: 'old' }));
+    changes.mockResolvedValue({
+      ...NO_CHANGES,
+      cursor: '6',
+      products: [aProduct()],
+      deletedProductIds: ['old'],
+    });
+    await engine.run();
     expect((await database.repository('products').getAll()).map(({ id }) => id)).toEqual(['product-1']);
+    await engine.run();
+    expect(changes.mock.lastCall?.[0].cursor).toBe('6');
   });
 
   it('does nothing without a connection or a confirmed session', async () => {

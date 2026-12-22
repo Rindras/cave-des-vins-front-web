@@ -1,11 +1,11 @@
 import { TestBed } from '@angular/core/testing';
 import { FormControl, FormGroup } from '@angular/forms';
 import { Clock } from '@cave/core';
-import { DateRangePickerComponent, FileUploadComponent, FormatterService } from '@cave/shared';
+import { DateRangePickerComponent, FormatterService } from '@cave/shared';
 import { provideTesting } from '@cave/testing';
-import { type FieldDef, buildForm, readForm } from './forms';
+import { type FieldDef, buildForm, readChanges, readForm } from './forms';
 import { codeLabel, statusPresentation } from './utilities';
-import { dateOrderValidator, fileError } from './validators';
+import { dateOrderValidator } from './validators';
 
 describe('shared', () => {
   beforeEach(() => TestBed.configureTestingModule({ providers: provideTesting() }));
@@ -16,7 +16,7 @@ describe('shared', () => {
     expect(formatter.format('2026-03-01', 'date')).toBe('01/03/2026');
     expect(formatter.format('2026-03-31T22:30:00Z', 'datetime')).toContain('01/04/2026');
     expect(formatter.format(2_550, 'percent')).toBe('25,5 %');
-    expect(formatter.format(['CASH', 'CARD'], 'list')).toBe('Cash, Card');
+    expect(formatter.format(['CASH', 'BANK_CARD'], 'list')).toBe('Cash, Card');
     expect(formatter.format(null, 'money')).toBe('—');
   });
 
@@ -40,16 +40,12 @@ describe('shared', () => {
     expect(readForm(fields, form)).toEqual({ share: 3_333, amount: 2, note: '' });
   });
 
-  it('checks date order and uploaded files', () => {
+  it('checks date order', () => {
     const group = new FormGroup(
       { from: new FormControl('2026-02-01'), to: new FormControl('2026-01-01') },
       dateOrderValidator('from', 'to'),
     );
     expect(group.errors).toEqual({ dateOrder: true });
-    const file = new File(['x'.repeat(20)], 'a.png', { type: 'image/png' });
-    expect(fileError(file, ['image/png'], 100)).toBeNull();
-    expect(fileError(file, ['image/png'], 10)).toContain('too large');
-    expect(fileError(file, ['application/pdf'], 100)).toContain('not accepted');
   });
 
   it('switches period from the presets', async () => {
@@ -61,19 +57,19 @@ describe('shared', () => {
     expect(fixture.componentInstance.range()).toEqual({ from: '2026-01-01', to: '2026-03-15' });
   });
 
-  it('refuses an unexpected file without changing the form', async () => {
-    const fixture = TestBed.createComponent(FileUploadComponent);
-    fixture.componentRef.setInput('label', 'Image');
-    fixture.componentRef.setInput('accept', ['image/png']);
-    const changed = vi.fn();
-    fixture.componentInstance.registerOnChange(changed);
-    await fixture.whenStable();
-    const element = fixture.nativeElement as HTMLElement;
-    const picker = element.querySelector('input')!;
-    Object.defineProperty(picker, 'files', { value: [new File(['x'], 'a.exe', { type: 'application/x' })] });
-    picker.dispatchEvent(new Event('change'));
-    await fixture.whenStable();
-    expect(element.querySelector('[role=alert]')).not.toBeNull();
-    expect(changed).not.toHaveBeenCalled();
+  it('sends only what was changed, and reports what the backend cannot erase', () => {
+    const fields: FieldDef[] = [
+      { key: 'name', label: '', type: 'text' },
+      { key: 'phone', label: '', type: 'text' },
+      { key: 'code', label: '', type: 'text', unique: true },
+      { key: 'amount', label: '', type: 'money' },
+    ];
+    const original = { name: 'A', phone: '1', code: 'X', amount: 5 };
+    const form = buildForm(fields, original);
+    expect(readChanges(fields, form, original)).toEqual({ body: {}, notErasable: [] });
+    form.patchValue({ phone: ' ', amount: '7' });
+    expect(readChanges(fields, form, original)).toEqual({ body: { phone: '', amount: 7 }, notErasable: [] });
+    form.patchValue({ code: '', amount: '' });
+    expect(readChanges(fields, form, original).notErasable).toEqual(['code', 'amount']);
   });
 });

@@ -1,6 +1,9 @@
-import { API_PATHS, UPLOAD_TYPES } from '@cave/core';
+import { API_PATHS } from '@cave/core';
 import { type ResourceDefinition, resourceRoutes } from '@cave/crud';
 import { PERMISSIONS, type Product, stockStatus } from '@cave/domain';
+
+/** The backend sends purchase prices to everyone; they are only shown to those who manage products. */
+const PURCHASE_PRICE = PERMISSIONS.productUpdate;
 
 const PRODUCTS: ResourceDefinition<Product> = {
   endpoint: API_PATHS.products,
@@ -8,10 +11,10 @@ const PRODUCTS: ResourceDefinition<Product> = {
   singular: $localize`product`,
   searchable: true,
   defaultSort: 'name,asc',
+  affectsCatalogue: true,
   heading: ({ name }) => name,
   columns: [
     { key: 'name', label: $localize`Name`, sortable: true },
-    { key: 'imageUrl', label: $localize`Image`, format: 'image' },
     { key: 'sku', label: $localize`SKU`, sortable: true },
     { key: 'barcode', label: $localize`Barcode` },
     { key: 'categoryName', label: $localize`Category` },
@@ -19,10 +22,10 @@ const PRODUCTS: ResourceDefinition<Product> = {
       key: 'purchasePrice',
       label: $localize`Purchase price`,
       format: 'money',
-      permission: PERMISSIONS.costView,
+      permission: PURCHASE_PRICE,
     },
     { key: 'sellingPrice', label: $localize`Selling price`, format: 'money', sortable: true },
-    { key: 'availableStock', label: $localize`Stock`, format: 'number', sortable: true },
+    { key: 'availableStock', label: $localize`Stock`, format: 'number' },
     { key: 'minimumStock', label: $localize`Minimum`, format: 'number' },
     { key: 'active', label: $localize`Status`, format: 'status' },
   ],
@@ -44,11 +47,12 @@ const PRODUCTS: ResourceDefinition<Product> = {
     },
   ],
   form: {
-    createPermission: PERMISSIONS.productManage,
+    createPermission: PERMISSIONS.productCreate,
+    updatePermission: PERMISSIONS.productUpdate,
     fields: [
       { key: 'name', label: $localize`Name`, type: 'text', required: true },
-      { key: 'sku', label: $localize`SKU`, type: 'text', required: true },
-      { key: 'barcode', label: $localize`Barcode`, type: 'text' },
+      { key: 'sku', label: $localize`SKU`, type: 'text', required: true, createOnly: true },
+      { key: 'barcode', label: $localize`Barcode`, type: 'text', unique: true },
       {
         key: 'categoryId',
         label: $localize`Category`,
@@ -61,7 +65,6 @@ const PRODUCTS: ResourceDefinition<Product> = {
         label: $localize`Purchase price`,
         type: 'money',
         required: true,
-        permission: PERMISSIONS.costView,
       },
       { key: 'sellingPrice', label: $localize`Selling price`, type: 'money', required: true },
       { key: 'unit', label: $localize`Unit`, type: 'text', required: true, defaultValue: $localize`bottle` },
@@ -73,14 +76,19 @@ const PRODUCTS: ResourceDefinition<Product> = {
         defaultValue: 0,
       },
       { key: 'description', label: $localize`Description`, type: 'textarea' },
-      { key: 'image', label: $localize`Product image`, type: 'file', accept: UPLOAD_TYPES.image },
+      {
+        key: 'priceChangeReason',
+        label: $localize`Reason for the price change`,
+        type: 'text',
+        updateOnly: true,
+        hint: $localize`Only when a price changes`,
+      },
     ],
   },
   sections: [
     {
       title: $localize`General information`,
       rows: [
-        { key: 'imageUrl', label: $localize`Image`, format: 'image' },
         { key: 'sku', label: $localize`SKU` },
         { key: 'barcode', label: $localize`Barcode` },
         { key: 'categoryName', label: $localize`Category` },
@@ -90,7 +98,7 @@ const PRODUCTS: ResourceDefinition<Product> = {
           key: 'purchasePrice',
           label: $localize`Purchase price`,
           format: 'money',
-          permission: PERMISSIONS.costView,
+          permission: PURCHASE_PRICE,
         },
         { key: 'sellingPrice', label: $localize`Selling price`, format: 'money' },
         { key: 'active', label: $localize`Status`, format: 'status' },
@@ -109,41 +117,28 @@ const PRODUCTS: ResourceDefinition<Product> = {
   related: [
     {
       title: $localize`Price history`,
-      permission: PERMISSIONS.productManage,
-      path: ({ id }) => `${API_PATHS.products}/${id}/prices`,
+      permission: PURCHASE_PRICE,
+      path: ({ id }) => `${API_PATHS.products}/${id}/price-history`,
       columns: [
         { key: 'changedAt', label: $localize`Date`, format: 'datetime' },
-        { key: 'sellingPrice', label: $localize`Selling price`, format: 'money' },
-        {
-          key: 'purchasePrice',
-          label: $localize`Purchase price`,
-          format: 'money',
-          permission: PERMISSIONS.costView,
-        },
+        { key: 'previousSellingPrice', label: $localize`Previous selling price`, format: 'money' },
+        { key: 'newSellingPrice', label: $localize`New selling price`, format: 'money' },
+        { key: 'previousPurchasePrice', label: $localize`Previous purchase price`, format: 'money' },
+        { key: 'newPurchasePrice', label: $localize`New purchase price`, format: 'money' },
         { key: 'userName', label: $localize`User` },
+        { key: 'reason', label: $localize`Reason` },
       ],
     },
     {
       title: $localize`Stock movements`,
       permission: PERMISSIONS.stockView,
-      path: ({ id }) => `${API_PATHS.products}/${id}/movements`,
+      path: ({ id }) => `${API_PATHS.stockMovements}/${id}`,
       columns: [
-        { key: 'createdAt', label: $localize`Date`, format: 'datetime' },
-        { key: 'type', label: $localize`Type`, format: 'code' },
+        { key: 'movementDate', label: $localize`Date`, format: 'datetime' },
+        { key: 'movementType', label: $localize`Type`, format: 'code' },
         { key: 'quantity', label: $localize`Quantity`, format: 'number' },
-        { key: 'newStock', label: $localize`New stock`, format: 'number' },
+        { key: 'quantityAfter', label: $localize`New stock`, format: 'number' },
         { key: 'userName', label: $localize`User` },
-      ],
-    },
-    {
-      title: $localize`Sales history`,
-      permission: PERMISSIONS.saleView,
-      path: ({ id }) => `${API_PATHS.products}/${id}/sales`,
-      columns: [
-        { key: 'createdAt', label: $localize`Date`, format: 'datetime' },
-        { key: 'saleNumber', label: $localize`Sale number` },
-        { key: 'quantity', label: $localize`Quantity`, format: 'number' },
-        { key: 'subtotal', label: $localize`Amount`, format: 'money' },
       ],
     },
   ],
@@ -151,16 +146,20 @@ const PRODUCTS: ResourceDefinition<Product> = {
     {
       label: $localize`Deactivate`,
       icon: 'visibility_off',
-      path: 'deactivate',
-      permission: PERMISSIONS.productManage,
+      path: 'status',
+      method: 'patch',
+      body: { active: false },
+      permission: PERMISSIONS.productUpdate,
       visible: ({ active }) => active,
       confirm: $localize`The product will no longer be available for sale.`,
     },
     {
       label: $localize`Activate`,
       icon: 'visibility',
-      path: 'activate',
-      permission: PERMISSIONS.productManage,
+      path: 'status',
+      method: 'patch',
+      body: { active: true },
+      permission: PERMISSIONS.productUpdate,
       visible: ({ active }) => !active,
       confirm: $localize`The product will be available for sale again.`,
     },

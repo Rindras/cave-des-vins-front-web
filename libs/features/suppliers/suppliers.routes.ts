@@ -17,7 +17,8 @@ const SUPPLIERS: ResourceDefinition<Supplier> = {
     { key: 'active', label: $localize`Status`, format: 'status' },
   ],
   form: {
-    createPermission: PERMISSIONS.purchaseManage,
+    createPermission: PERMISSIONS.productCreate,
+    updatePermission: PERMISSIONS.productUpdate,
     fields: [
       { key: 'name', label: $localize`Name`, type: 'text', required: true },
       { key: 'contactPerson', label: $localize`Contact person`, type: 'text' },
@@ -25,7 +26,7 @@ const SUPPLIERS: ResourceDefinition<Supplier> = {
       { key: 'email', label: $localize`Email`, type: 'email' },
       { key: 'address', label: $localize`Address`, type: 'textarea' },
       { key: 'notes', label: $localize`Notes`, type: 'textarea' },
-      { key: 'active', label: $localize`Active`, type: 'checkbox', defaultValue: true },
+      { key: 'active', label: $localize`Active`, type: 'checkbox', updateOnly: true },
     ],
   },
   sections: [

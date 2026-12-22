@@ -1,6 +1,7 @@
 import { API_PATHS } from '@cave/core';
 import { type ResourceDefinition, resourceRoutes } from '@cave/crud';
 import { type Employee, PERMISSIONS } from '@cave/domain';
+import { dateOrderValidator } from '@cave/shared';
 
 const STATUS_OPTIONS = [
   { value: 'ACTIVE', label: $localize`Active` },
@@ -23,17 +24,16 @@ const EMPLOYEES: ResourceDefinition<Employee> = {
       sortable: true,
     },
     { key: 'phone', label: $localize`Phone` },
-    { key: 'position', label: $localize`Position` },
     { key: 'hireDate', label: $localize`Hire date`, format: 'date', sortable: true },
     { key: 'employmentStatus', label: $localize`Status`, format: 'status' },
   ],
   filters: [{ key: 'employmentStatus', label: $localize`Status`, type: 'select', options: STATUS_OPTIONS }],
   form: {
-    createPermission: PERMISSIONS.employeeManage,
+    createPermission: PERMISSIONS.userManage,
+    validators: [dateOrderValidator('hireDate', 'terminationDate')],
     fields: [
       { key: 'firstName', label: $localize`First name`, type: 'text', required: true },
       { key: 'lastName', label: $localize`Last name`, type: 'text', required: true },
-      { key: 'position', label: $localize`Position`, type: 'text' },
       { key: 'phone', label: $localize`Phone`, type: 'tel' },
       { key: 'email', label: $localize`Email`, type: 'email' },
       { key: 'hireDate', label: $localize`Hire date`, type: 'date', required: true },
@@ -43,8 +43,9 @@ const EMPLOYEES: ResourceDefinition<Employee> = {
         type: 'select',
         required: true,
         options: STATUS_OPTIONS,
-        defaultValue: 'ACTIVE',
+        updateOnly: true,
       },
+      { key: 'terminationDate', label: $localize`Departure date`, type: 'date', updateOnly: true },
       { key: 'address', label: $localize`Address`, type: 'textarea' },
       { key: 'notes', label: $localize`Notes`, type: 'textarea' },
     ],
@@ -62,10 +63,9 @@ const EMPLOYEES: ResourceDefinition<Employee> = {
     {
       title: $localize`Employment information`,
       rows: [
-        { key: 'position', label: $localize`Position` },
         { key: 'hireDate', label: $localize`Hire date`, format: 'date' },
         { key: 'employmentStatus', label: $localize`Status`, format: 'status' },
-        { key: 'username', label: $localize`Application account` },
+        { key: 'terminationDate', label: $localize`Departure date`, format: 'date' },
       ],
     },
   ],
@@ -73,21 +73,11 @@ const EMPLOYEES: ResourceDefinition<Employee> = {
     {
       title: $localize`Salary history`,
       permission: PERMISSIONS.payrollManage,
-      path: ({ id }) => `${API_PATHS.employees}/${id}/salaries`,
+      path: ({ id }) => `${API_PATHS.salaryRecords}/${id}`,
       columns: [
         { key: 'effectiveFrom', label: $localize`Effective from`, format: 'date' },
+        { key: 'effectiveUntil', label: $localize`Effective until`, format: 'date' },
         { key: 'baseSalary', label: $localize`Base salary`, format: 'money' },
-      ],
-    },
-    {
-      title: $localize`Payment history`,
-      permission: PERMISSIONS.payrollManage,
-      path: ({ id }) => `${API_PATHS.employees}/${id}/payments`,
-      columns: [
-        { key: 'period', label: $localize`Period` },
-        { key: 'netAmount', label: $localize`Net amount`, format: 'money' },
-        { key: 'status', label: $localize`Status`, format: 'status' },
-        { key: 'paidAt', label: $localize`Paid on`, format: 'datetime' },
       ],
     },
   ],

@@ -2,7 +2,7 @@ import { Component, inject } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { OperationQueueService, SyncEngineService, SyncSchedulerService } from '@cave/data-access';
-import { PERMISSIONS, type PendingOperation } from '@cave/domain';
+import { PERMISSIONS, type PendingOperation, type Permission } from '@cave/domain';
 import {
   CanDirective,
   ConfirmService,
@@ -34,7 +34,6 @@ export class SyncPage {
   private readonly confirm = inject(ConfirmService);
   protected readonly engine = inject(SyncEngineService);
   protected readonly queue = inject(OperationQueueService);
-  protected readonly permissions = PERMISSIONS;
 
   protected synchronize(): void {
     void this.scheduler.trigger();
@@ -42,6 +41,11 @@ export class SyncPage {
 
   protected canRetry({ status }: PendingOperation): boolean {
     return status === 'FAILED' || status === 'CONFLICT';
+  }
+
+  /** Given to whoever may undo the same work on the server. */
+  protected discardPermission({ operationType }: PendingOperation): Permission {
+    return operationType === 'SALE_CREATE' ? PERMISSIONS.saleCancel : PERMISSIONS.inventoryManage;
   }
 
   protected async discard(operation: PendingOperation): Promise<void> {

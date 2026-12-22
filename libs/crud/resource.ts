@@ -2,11 +2,15 @@ import type { ValidatorFn } from '@angular/forms';
 import type { Identifiable, Permission } from '@cave/domain';
 import type { ColumnDef, FieldDef } from '@cave/shared';
 
-/** Button shown on a record's page. It posts to `{endpoint}/{id}/{path}`. */
+/** Button shown on a record's page. It sends its fields to `{endpoint}/{id}/{path}`. */
 export interface ResourceAction<T> {
   readonly label: string;
   readonly icon: string;
   readonly path: string;
+  /** `POST` by default. */
+  readonly method?: 'post' | 'put' | 'patch';
+  /** Sent with the fields. */
+  readonly body?: Readonly<Record<string, unknown>>;
   readonly permission: Permission;
   readonly visible?: (row: T) => boolean;
   readonly confirm: string;
@@ -41,6 +45,8 @@ export interface RelatedList<T> {
 
 export interface ResourceForm<T> {
   readonly fields: readonly FieldDef[];
+  /** Where new records are sent, when it is not the list itself. */
+  readonly createPath?: string;
   readonly createPermission: Permission;
   /** Defaults to `createPermission`; `null` makes existing records read-only. */
   readonly updatePermission?: Permission | null;
@@ -66,6 +72,8 @@ export interface ResourceDefinition<T extends Identifiable = Identifiable> {
   readonly actions?: readonly ResourceAction<T>[];
   readonly links?: readonly ResourceLink<T>[];
   readonly heading?: (row: T) => string;
+  /** Changes products or stock, which are then synchronized without waiting. */
+  readonly affectsCatalogue?: boolean;
 }
 
 export const DATE_RANGE_FILTERS: readonly FieldDef[] = [

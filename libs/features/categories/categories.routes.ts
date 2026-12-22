@@ -8,17 +8,19 @@ const CATEGORIES: ResourceDefinition<Category> = {
   singular: $localize`category`,
   searchable: true,
   defaultSort: 'name,asc',
+  affectsCatalogue: true,
   columns: [
     { key: 'name', label: $localize`Name`, sortable: true },
     { key: 'description', label: $localize`Description` },
     { key: 'active', label: $localize`Status`, format: 'status' },
   ],
   form: {
-    createPermission: PERMISSIONS.productManage,
+    createPermission: PERMISSIONS.productCreate,
+    updatePermission: PERMISSIONS.productUpdate,
     fields: [
       { key: 'name', label: $localize`Name`, type: 'text', required: true },
       { key: 'description', label: $localize`Description`, type: 'textarea' },
-      { key: 'active', label: $localize`Active`, type: 'checkbox', defaultValue: true },
+      { key: 'active', label: $localize`Active`, type: 'checkbox', updateOnly: true },
     ],
   },
   sections: [

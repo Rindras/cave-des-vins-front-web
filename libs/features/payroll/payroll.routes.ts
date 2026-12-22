@@ -1,13 +1,8 @@
 import type { Routes } from '@angular/router';
 import { API_PATHS } from '@cave/core';
-import { DATE_RANGE_FILTERS, type ResourceDefinition, resourceRoutes } from '@cave/crud';
-import {
-  type ManagerRemuneration,
-  PERMISSIONS,
-  type SalaryConfiguration,
-  type SalaryPayment,
-} from '@cave/domain';
-import { type FieldDef, codeLabel, statusPresentation } from '@cave/shared';
+import { type ResourceDefinition, resourceRoutes } from '@cave/crud';
+import { PERMISSIONS, type SalaryPayment, type SalaryRecord } from '@cave/domain';
+import { type FieldDef, statusPresentation } from '@cave/shared';
 
 const permission = PERMISSIONS.payrollManage;
 const employeeField: FieldDef = {
@@ -17,8 +12,8 @@ const employeeField: FieldDef = {
   optionsFrom: { path: API_PATHS.employees, label: 'fullName' },
 };
 
-const SALARIES: ResourceDefinition<SalaryConfiguration> = {
-  endpoint: API_PATHS.salaries,
+const SALARIES: ResourceDefinition<SalaryRecord> = {
+  endpoint: API_PATHS.salaryRecords,
   title: $localize`Employee salaries`,
   singular: $localize`salary`,
   heading: ({ employeeName }) => employeeName,
@@ -49,7 +44,7 @@ const PAYMENTS: ResourceDefinition<SalaryPayment> = {
   columns: [
     { key: 'employeeName', label: $localize`Employee` },
     { key: 'period', label: $localize`Period`, sortable: true },
-    { key: 'baseSalary', label: $localize`Base salary`, format: 'money' },
+    { key: 'baseAmount', label: $localize`Base salary`, format: 'money' },
     { key: 'bonuses', label: $localize`Bonuses`, format: 'money' },
     { key: 'deductions', label: $localize`Deductions`, format: 'money' },
     { key: 'netAmount', label: $localize`Net amount`, format: 'money' },
@@ -61,7 +56,10 @@ const PAYMENTS: ResourceDefinition<SalaryPayment> = {
       key: 'status',
       label: $localize`Status`,
       type: 'select',
-      options: ['PENDING', 'PAID'].map((value) => ({ value, label: statusPresentation(value).label })),
+      options: ['PENDING', 'PAID', 'CANCELLED'].map((value) => ({
+        value,
+        label: statusPresentation(value).label,
+      })),
     },
   ],
   sections: [
@@ -70,51 +68,27 @@ const PAYMENTS: ResourceDefinition<SalaryPayment> = {
       rows: [
         { key: 'employeeName', label: $localize`Employee` },
         { key: 'period', label: $localize`Period` },
-        { key: 'baseSalary', label: $localize`Base salary`, format: 'money' },
+        { key: 'baseAmount', label: $localize`Base salary`, format: 'money' },
         { key: 'bonuses', label: $localize`Bonuses`, format: 'money' },
         { key: 'deductions', label: $localize`Deductions`, format: 'money' },
         { key: 'netAmount', label: $localize`Net amount`, format: 'money' },
         { key: 'status', label: $localize`Status`, format: 'status' },
-        { key: 'paidAt', label: $localize`Paid on`, format: 'datetime' },
+        { key: 'paymentMethod', label: $localize`Payment method`, format: 'code' },
+        { key: 'paymentDate', label: $localize`Paid on`, format: 'date' },
+        { key: 'notes', label: $localize`Notes` },
       ],
     },
   ],
-};
-
-const MANAGER_REMUNERATION: ResourceDefinition<ManagerRemuneration> = {
-  endpoint: API_PATHS.managerRemuneration,
-  title: $localize`Manager remuneration`,
-  singular: $localize`remuneration`,
-  defaultSort: 'date,desc',
-  columns: [
-    { key: 'date', label: $localize`Date`, format: 'date', sortable: true },
-    { key: 'type', label: $localize`Type`, format: 'code' },
-    { key: 'amount', label: $localize`Amount`, format: 'money' },
-    { key: 'reference', label: $localize`Reference` },
-    { key: 'notes', label: $localize`Notes` },
+  actions: [
+    {
+      label: $localize`Confirm payment`,
+      icon: 'payments',
+      path: 'pay',
+      permission,
+      visible: ({ status }) => status === 'PENDING',
+      confirm: $localize`The salary is recorded as paid today. This cannot be undone.`,
+    },
   ],
-  filters: DATE_RANGE_FILTERS,
-  form: {
-    createPermission: permission,
-    updatePermission: null,
-    fields: [
-      {
-        key: 'type',
-        label: $localize`Type`,
-        type: 'select',
-        required: true,
-        hint: $localize`Profit shares are recorded under Partnership`,
-        options: ['MANAGER_SALARY', 'PERSONAL_WITHDRAWAL'].map((value) => ({
-          value,
-          label: codeLabel(value),
-        })),
-      },
-      { key: 'amount', label: $localize`Amount`, type: 'money', required: true, min: 1 },
-      { key: 'date', label: $localize`Date`, type: 'date', required: true },
-      { key: 'reference', label: $localize`Reference`, type: 'text' },
-      { key: 'notes', label: $localize`Notes`, type: 'textarea' },
-    ],
-  },
 };
 
 export default [
@@ -125,7 +99,6 @@ export default [
     loadComponent: () => import('./payroll-dashboard.page').then((module) => module.PayrollDashboardPage),
   },
   { path: 'salaries', children: resourceRoutes(SALARIES) },
-  { path: 'manager', children: resourceRoutes(MANAGER_REMUNERATION) },
   {
     path: 'payments',
     children: resourceRoutes(PAYMENTS, [

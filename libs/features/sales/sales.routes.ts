@@ -1,8 +1,8 @@
 import type { Routes } from '@angular/router';
 import { API_PATHS, requireConnection, requirePermission } from '@cave/core';
 import { DATE_RANGE_FILTERS, type ResourceDefinition, resourceRoutes } from '@cave/crud';
-import { PAYMENT_METHODS, PERMISSIONS, type Sale } from '@cave/domain';
-import { codeLabel, statusPresentation } from '@cave/shared';
+import { PERMISSIONS, type Sale } from '@cave/domain';
+import { statusPresentation } from '@cave/shared';
 
 const SALES: ResourceDefinition<Sale> = {
   endpoint: API_PATHS.sales,
@@ -10,6 +10,7 @@ const SALES: ResourceDefinition<Sale> = {
   singular: $localize`sale`,
   searchable: true,
   defaultSort: 'createdAt,desc',
+  affectsCatalogue: true,
   createLink: { route: 'pos', permission: PERMISSIONS.saleCreate },
   heading: ({ saleNumber }) => saleNumber,
   columns: [
@@ -17,19 +18,11 @@ const SALES: ResourceDefinition<Sale> = {
     { key: 'createdAt', label: $localize`Date`, format: 'datetime', sortable: true },
     { key: 'cashierName', label: $localize`Cashier` },
     { key: 'total', label: $localize`Total`, format: 'money', sortable: true },
-    { key: 'paymentMethod', label: $localize`Payment method`, format: 'code' },
-    { key: 'syncStatus', label: $localize`Synchronization`, format: 'status' },
     { key: 'status', label: $localize`Status`, format: 'status' },
   ],
   filters: [
     ...DATE_RANGE_FILTERS,
-    { key: 'cashier', label: $localize`Employee`, type: 'text' },
-    {
-      key: 'paymentMethod',
-      label: $localize`Payment method`,
-      type: 'select',
-      options: PAYMENT_METHODS.map((value) => ({ value, label: codeLabel(value) })),
-    },
+    { key: 'cashierName', label: $localize`Employee`, type: 'text' },
     {
       key: 'status',
       label: $localize`Status`,
@@ -53,7 +46,6 @@ const SALES: ResourceDefinition<Sale> = {
         { key: 'total', label: $localize`Total`, format: 'money' },
         { key: 'paymentMethod', label: $localize`Payment method`, format: 'code' },
         { key: 'amountReceived', label: $localize`Amount received`, format: 'money' },
-        { key: 'changeDue', label: $localize`Change`, format: 'money' },
       ],
     },
   ],
@@ -69,23 +61,13 @@ const SALES: ResourceDefinition<Sale> = {
         { key: 'subtotal', label: $localize`Subtotal`, format: 'money' },
       ],
     },
-    {
-      title: $localize`Audit history`,
-      permission: PERMISSIONS.auditView,
-      path: ({ id }) => `${API_PATHS.sales}/${id}/audit`,
-      columns: [
-        { key: 'serverTimestamp', label: $localize`Date`, format: 'datetime' },
-        { key: 'userName', label: $localize`User` },
-        { key: 'action', label: $localize`Action`, format: 'code' },
-      ],
-    },
   ],
   links: [
     {
       label: $localize`Receipt`,
       icon: 'receipt_long',
       route: 'receipt',
-      permission: PERMISSIONS.saleView,
+      permission: PERMISSIONS.saleCreate,
     },
   ],
   actions: [
@@ -95,7 +77,7 @@ const SALES: ResourceDefinition<Sale> = {
       path: 'cancel',
       permission: PERMISSIONS.saleCancel,
       visible: ({ status }) => status === 'COMPLETED',
-      confirm: $localize`The products go back into stock. This cannot be undone.`,
+      confirm: $localize`The products go back into stock. Return the money to the customer: the server keeps the payment as it is. This cannot be undone.`,
       fields: [{ key: 'reason', label: $localize`Reason`, type: 'textarea', required: true }],
     },
   ],
@@ -120,7 +102,7 @@ export default [
   },
   {
     path: '',
-    canMatch: [requireConnection, requirePermission(PERMISSIONS.saleView)],
+    canMatch: [requireConnection, requirePermission(PERMISSIONS.saleCreate)],
     children: resourceRoutes(SALES),
   },
 ] satisfies Routes;

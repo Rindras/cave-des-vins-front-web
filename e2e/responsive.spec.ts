@@ -3,7 +3,7 @@ import { openAs } from './support';
 
 test('shows the manager dashboard without sideways scrolling', async ({ page }) => {
   await openAs(page, 'manager');
-  await expect(page.getByText('Cash balance')).toBeVisible();
+  await expect(page.getByText('Estimated operating result')).toBeVisible();
   // The layout scrolls inside its own container, so the elements themselves are measured.
   const outside = await page.evaluate(() =>
     [...document.querySelectorAll('main .card, main h1')]
@@ -20,7 +20,7 @@ test('fits a phone screen, where a sale can be completed', async ({ page }) => {
   await expect(page.getByRole('button', { name: /^Pay/ })).toBeVisible();
   await page.getByRole('button', { name: 'Back to products' }).click();
   for (const path of ['/products', '/dashboard', '/sales/pos']) {
-    await page.goto(path);
+    await openAs(page, 'cashier', path);
     await page.waitForLoadState('networkidle');
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,

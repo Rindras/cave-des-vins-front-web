@@ -1,63 +1,58 @@
 import { Injectable, inject, signal } from '@angular/core';
 import type { FormGroup } from '@angular/forms';
 import { MatSnackBar } from '@angular/material/snack-bar';
-import { type AppError, Clock, toAppError } from '@cave/core';
+import { type AppError, toAppError } from '@cave/core';
 import { type Observable, firstValueFrom } from 'rxjs';
 
 /**
- * Guards one screen's submissions: ignores double clicks and reuses the idempotency key while the
- * outcome is unknown, so repeating a request after a connection loss cannot apply it twice.
+ * Guards one screen's submissions. The backend applies a repeated request a second time, so double
+ * clicks are ignored, and a lost answer is reported as such instead of inviting to try again.
  */
 @Injectable()
 export class Submission {
-  private readonly clock = inject(Clock);
   private readonly snackBar = inject(MatSnackBar);
-  private key = this.clock.uuid();
-  private lastBody = '';
   private readonly state = signal(false);
 
   readonly busy = this.state.asReadonly();
 
   /** Resolves with the response, or `null` when the request was ignored or failed. */
   async send<T>(
-    body: unknown,
-    request: (idempotencyKey: string) => Observable<T>,
+    request: () => Observable<T>,
     options: { readonly form?: FormGroup; readonly success?: string } = {},
   ): Promise<{ readonly value: T } | null> {
     if (this.state()) {
       return null;
     }
-    const serialized = JSON.stringify(body);
-    if (serialized !== this.lastBody) {
-      this.key = this.clock.uuid();
-      this.lastBody = serialized;
-    }
     this.state.set(true);
     try {
-      const value = await firstValueFrom(request(this.key), { defaultValue: undefined as T });
-      this.lastBody = '';
+      const value = await firstValueFrom(request(), { defaultValue: undefined as T });
       if (options.success) {
         this.snackBar.open(options.success);
       }
       return { value };
     } catch (error) {
-      const appError = toAppError(error);
-      if (!appError.transient) {
-        this.lastBody = '';
-      }
-      this.show(appError, options.form);
+      this.show(toAppError(error), options.form);
       return null;
     } finally {
       this.state.set(false);
     }
   }
 
-  private show(error: AppError, form?: FormGroup): void {
-    for (const [field, message] of Object.entries(error.fieldErrors)) {
+  private show({ kind, message, fieldErrors }: AppError, form?: FormGroup): void {
+    const others: string[] = [];
+    for (const [field, text] of Object.entries(fieldErrors)) {
       const control = form?.get(field);
-      control?.setErrors({ server: message });
-      control?.markAsTouched();
+      if (control) {
+        control.setErrors({ server: text });
+        control.markAsTouched();
+      } else {
+        others.push(`${field}: ${text}`);
+      }
     }
-    this.snackBar.open(error.message, $localize`Close`, { duration: 8000 });
+    const text =
+      kind === 'network'
+        ? $localize`The connection was lost before the server answered. It may have been saved: check the list before trying again.`
+        : [message, ...others].join(' ');
+    this.snackBar.open(text, $localize`Close`, { duration: kind === 'network' ? 20_000 : 8_000 });
   }
 }

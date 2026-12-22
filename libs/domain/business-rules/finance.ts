@@ -1,10 +1,65 @@
-import type { Money, Partner, PartnerShare } from '../models';
-import { BASIS_POINTS, assertMoney, shareOf, sumMoney } from './money';
+import type {
+  DateRange,
+  Expense,
+  FinancialSummary,
+  Money,
+  Partner,
+  PartnerShare,
+  Sale,
+  SalaryPayment,
+} from '../models';
+import { BASIS_POINTS, assertMoney, multiplyMoney, shareOf, sumMoney } from './money';
 
 export const DEFAULT_REINVESTMENT_BPS = 2_500;
 
 export function netSalary(base: Money, bonuses: Money, deductions: Money): Money {
   return sumMoney([base, bonuses, -deductions]);
+}
+
+export interface FinancialRecords {
+  readonly sales: readonly Sale[];
+  readonly expenses: readonly Expense[];
+  readonly salaryPayments: readonly SalaryPayment[];
+}
+
+export function within({ from, to }: DateRange, date: string | undefined): boolean {
+  return date !== undefined && date >= from && date <= to;
+}
+
+export function completedSales(sales: readonly Sale[], range: DateRange): readonly Sale[] {
+  return sales.filter(({ status, businessDate }) => status === 'COMPLETED' && within(range, businessDate));
+}
+
+export function validExpenses(expenses: readonly Expense[], range: DateRange): readonly Expense[] {
+  return expenses.filter(({ status, expenseDate }) => status !== 'CANCELLED' && within(range, expenseDate));
+}
+
+export function saleCost({ items }: Sale): Money {
+  return sumMoney(items.map(({ unitCost = 0, quantity }) => multiplyMoney(unitCost, quantity)));
+}
+
+export function summarizeFinances(records: FinancialRecords, range: DateRange): FinancialSummary {
+  const sales = completedSales(records.sales, range);
+  const expenses = validExpenses(records.expenses, range);
+  const revenue = sumMoney(sales.map(({ total }) => total));
+  const costOfGoodsSold = sumMoney(sales.map(saleCost));
+  const totalExpenses = sumMoney(expenses.map(({ amount }) => amount));
+  const salaries = sumMoney(
+    records.salaryPayments
+      .filter(({ status, paymentDate }) => status === 'PAID' && within(range, paymentDate))
+      .map(({ netAmount }) => netAmount),
+  );
+  return {
+    revenue,
+    salesCount: sales.length,
+    averageSale: sales.length ? Math.round(revenue / sales.length) : 0,
+    costOfGoodsSold,
+    grossMargin: revenue - costOfGoodsSold,
+    expenses: totalExpenses,
+    unpaidExpenses: sumMoney(expenses.filter(({ status }) => status !== 'PAID').map(({ amount }) => amount)),
+    salaries,
+    operatingResult: revenue - costOfGoodsSold - totalExpenses - salaries,
+  };
 }
 
 export interface DistributionPreview {

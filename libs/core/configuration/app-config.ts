@@ -3,8 +3,8 @@ import { InjectionToken } from '@angular/core';
 export interface AppConfig {
   readonly environment: 'development' | 'testing' | 'staging' | 'production';
   readonly apiBaseUrl: string;
-  /** Browsers use an HttpOnly refresh cookie; native clients send the token in the body. */
-  readonly refreshTokenTransport: 'cookie' | 'body';
+  /** The backend sends date-times without a zone, in its own local time: this is its offset from UTC. */
+  readonly serverUtcOffset: string;
   readonly currency: string;
   readonly currencyDisplay: string;
   readonly numberLocale: string;
@@ -18,7 +18,7 @@ export const APP_CONFIG = new InjectionToken<AppConfig>('APP_CONFIG');
 export const DEFAULT_CONFIG: AppConfig = {
   environment: 'production',
   apiBaseUrl: '/api/v1',
-  refreshTokenTransport: 'cookie',
+  serverUtcOffset: '+03:00',
   currency: 'MGA',
   currencyDisplay: 'Ar',
   numberLocale: 'fr-FR',

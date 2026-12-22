@@ -1,10 +1,10 @@
 import { Component, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
-import { API_PATHS, Clock } from '@cave/core';
+import { Clock } from '@cave/core';
 import { remoteData } from '@cave/crud';
-import { ResourceApiService } from '@cave/data-access';
-import { type DateRange, type FinancialSummary, presetRange } from '@cave/domain';
+import { InsightsService } from '@cave/data-access';
+import { type DateRange, type FinancialSummary, presetRange, summarizeFinances } from '@cave/domain';
 import {
   DateRangePickerComponent,
   ErrorStateComponent,
@@ -12,20 +12,16 @@ import {
   PageHeaderComponent,
   StatCardComponent,
 } from '@cave/shared';
+import { map } from 'rxjs';
 
 const INDICATORS: readonly { readonly key: keyof FinancialSummary; readonly label: string }[] = [
   { key: 'revenue', label: $localize`Revenue` },
   { key: 'costOfGoodsSold', label: $localize`Cost of goods sold` },
   { key: 'grossMargin', label: $localize`Gross margin` },
-  { key: 'operatingExpenses', label: $localize`Total expenses` },
-  { key: 'employeeSalaries', label: $localize`Employee salaries` },
-  { key: 'managerRemuneration', label: $localize`Manager remuneration` },
-  { key: 'electricity', label: $localize`Electricity` },
-  { key: 'rent', label: $localize`Rent` },
-  { key: 'otherExpenses', label: $localize`Other operating expenses` },
-  { key: 'operatingResult', label: $localize`Estimated operating result` },
-  { key: 'cashBalance', label: $localize`Cash balance` },
+  { key: 'expenses', label: $localize`Expenses` },
   { key: 'unpaidExpenses', label: $localize`Unpaid expenses` },
+  { key: 'salaries', label: $localize`Salaries paid` },
+  { key: 'operatingResult', label: $localize`Estimated operating result` },
 ];
 
 @Component({
@@ -55,6 +51,10 @@ const INDICATORS: readonly { readonly key: keyof FinancialSummary; readonly labe
             <cdv-stat-card [label]="item.label" [value]="data[item.key]" />
           }
         </div>
+        <p class="muted" i18n>
+          Calculated from the sales, expenses and salaries of the period. Salaries entered as expenses as well
+          are counted twice.
+        </p>
       } @else {
         <cdv-loading-state />
       }
@@ -62,10 +62,10 @@ const INDICATORS: readonly { readonly key: keyof FinancialSummary; readonly labe
   `,
 })
 export class FinanceDashboardPage {
-  private readonly api = inject(ResourceApiService);
+  private readonly insights = inject(InsightsService);
   protected readonly indicators = INDICATORS;
   protected readonly range = signal<DateRange>(presetRange('MONTH', inject(Clock).today()));
   protected readonly summary = remoteData(this.range, (range) =>
-    this.api.get<FinancialSummary>(API_PATHS.financeSummary, { ...range }),
+    this.insights.records(range).pipe(map((records) => summarizeFinances(records, range))),
   );
 }

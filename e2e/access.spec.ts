@@ -1,15 +1,17 @@
 import { expect, test } from '@playwright/test';
-import { openAs, signIn } from './support';
+import { PASSWORD, choose, openAs, signIn, unique } from './support';
 
-test('signs in, keeps the session after a reload, and signs out', async ({ page }) => {
+test('signs in, asks for the password again after a reload, and signs out', async ({ page }) => {
   await page.goto('/');
   await signIn(page, 'manager', 'wrong');
   await expect(page.getByRole('alert')).toContainText('Wrong username or password');
   await signIn(page, 'manager');
-  await expect(page.getByRole('heading', { name: 'Hello Demo Manager' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Hello manager' })).toBeVisible();
+  // The backend offers no protected cookie, and its token is not kept where scripts could read it.
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Hello Demo Manager' })).toBeVisible();
-  await page.getByRole('button', { name: 'Demo Manager' }).click();
+  await signIn(page, 'manager');
+  await expect(page.getByRole('heading', { name: 'Hello manager' })).toBeVisible();
+  await page.getByRole('button', { name: 'manager' }).click();
   await page.getByRole('menuitem', { name: 'Sign out' }).click();
   await expect(page).toHaveURL(/\/login$/);
 });
@@ -24,31 +26,33 @@ test('adapts the menu to permissions and refuses direct links', async ({ page })
   await expect(page.getByText('Purchase price')).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'New product' })).toHaveCount(0);
   await page.goto('/payroll');
+  await signIn(page, 'cashier');
   await expect(page.getByText('You do not have access to this page.')).toBeVisible();
 });
 
-test('signs a revoked device out', async ({ browser }) => {
-  const revoked = await (await browser.newContext()).newPage();
-  await openAs(revoked, 'cashier');
-  const deviceId = await revoked.evaluate(
-    () =>
-      new Promise<string>((resolve) => {
-        const open = indexedDB.open('cave-des-vins');
-        open.onsuccess = () => {
-          const read = open.result.transaction('metadata').objectStore('metadata').get('device-id');
-          read.onsuccess = () => resolve((read.result as { value: string }).value);
-        };
-      }),
-  );
-  const admin = await (await browser.newContext()).newPage();
-  await openAs(admin, 'admin', '/users/devices');
-  await admin.getByText(`Device ${deviceId.slice(0, 8)}`).click();
-  await admin.getByRole('button', { name: 'Revoke access' }).click();
-  await admin.getByRole('dialog').getByRole('button', { name: 'Revoke access' }).click();
-  await expect(admin.getByText('Done')).toBeVisible();
+test('creates an account that can sign in with its role only', async ({ page }) => {
+  const username = unique('seller').replace(' ', '-');
+  await openAs(page, 'admin', '/users/new');
+  await page.getByLabel('Username').fill(username);
+  await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
+  await choose(page, 'Roles', 'CASHIER');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('heading', { name: username })).toBeVisible();
+  await openAs(page, username);
+  await expect(page.getByRole('link', { name: 'Start a sale' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Users' })).toHaveCount(0);
+});
 
-  await revoked.goto('/products');
-  await expect(revoked).toHaveURL(/\/login/);
-  await signIn(revoked, 'cashier');
-  await expect(revoked.getByRole('alert')).toBeVisible();
+test.describe('with a server that never answers', () => {
+  // Otherwise the service worker sends the requests itself, past the simulation.
+  test.use({ serviceWorkers: 'block' });
+
+  test('explains that it cannot be reached', async ({ page }) => {
+    await page.route('**/api/**', () => undefined);
+    await page.goto('/');
+    await signIn(page, 'cashier');
+    await expect(page.getByRole('alert')).toContainText('cannot be reached', { timeout: 15_000 });
+    await expect(page.getByRole('button', { name: 'Sign in' })).toBeEnabled();
+  });
 });

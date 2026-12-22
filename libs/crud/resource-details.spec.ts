@@ -14,19 +14,19 @@ interface Sale {
 }
 
 const DEFINITION: ResourceDefinition<Sale> = {
-  endpoint: 'sales',
+  endpoint: 'things',
   title: 'Sales',
   singular: 'sale',
   columns: [],
   heading: ({ number }) => number,
   sections: [
     { title: 'General', rows: [{ key: 'status', label: 'Status', format: 'status' }] },
-    { title: 'Secret costs', permission: PERMISSIONS.costView, rows: [] },
+    { title: 'Secret costs', permission: PERMISSIONS.userManage, rows: [] },
   ],
   related: [
     {
       title: 'History',
-      path: ({ id }) => `sales/${id}/audit`,
+      path: ({ id }) => `things/${id}/audit`,
       columns: [{ key: 'action', label: 'Action' }],
     },
   ],
@@ -60,13 +60,16 @@ describe('ResourceDetailsPage', () => {
     const shows = (text: string) =>
       until(() => (fixture.detectChanges(), element.textContent?.includes(text) ?? false));
     const load = async (status: string) => {
-      http.expectOne('/api/v1/sales/7').flush({ id: '7', number: 'S-7', status });
+      http.expectOne('/api/v1/things/7').flush({ id: '7', number: 'S-7', status });
       await until(() => http.match(({ url }) => url.endsWith('/audit')).some(answerHistory));
     };
     return { element, shows, load };
   }
   const answerHistory = (request: TestRequest) => {
-    request.flush(null, { status: 403, statusText: 'Forbidden' });
+    request.flush(
+      { success: false, error: { code: 'ACCESS_DENIED', message: 'You are not allowed' } },
+      { status: 403, statusText: 'Forbidden' },
+    );
     return true;
   };
   const button = (element: HTMLElement, text: string) =>
@@ -90,15 +93,14 @@ describe('ResourceDetailsPage', () => {
     ask.mockResolvedValueOnce(null);
     button(element, 'Cancel sale')!.click();
     await until(() => ask.mock.results.length === 1);
-    http.expectNone('/api/v1/sales/7/cancel');
+    http.expectNone('/api/v1/things/7/cancel');
 
     ask.mockResolvedValueOnce({ reason: 'Mistake' });
     button(element, 'Cancel sale')!.click();
     await until(() => ask.mock.results.length === 2);
-    let sent = http.match('/api/v1/sales/7/cancel');
-    await until(() => (sent = [...sent, ...http.match('/api/v1/sales/7/cancel')]).length > 0);
+    let sent = http.match('/api/v1/things/7/cancel');
+    await until(() => (sent = [...sent, ...http.match('/api/v1/things/7/cancel')]).length > 0);
     expect(sent[0].request.body).toEqual({ reason: 'Mistake' });
-    expect(sent[0].request.headers.has('Idempotency-Key')).toBe(true);
     sent[0].flush({});
     await new Promise((resolve) => setTimeout(resolve));
     await load('CANCELLED');

@@ -2,15 +2,17 @@ import {
   HttpContext,
   HttpContextToken,
   HttpErrorResponse,
+  HttpResponse,
   type HttpInterceptorFn,
   type HttpRequest,
 } from '@angular/common/http';
 import { inject } from '@angular/core';
-import { catchError, finalize, retry, switchMap, throwError, timer } from 'rxjs';
+import { catchError, finalize, map, retry, switchMap, throwError, timer } from 'rxjs';
 import { AuthService } from '../auth/auth.service';
-import { APP_CONFIG, HEADERS } from '../configuration';
-import { toAppError } from './app-error';
+import { APP_CONFIG, HEADERS, REQUEST_TIMEOUT_MS } from '../configuration';
+import { isSessionRefusal, toAppError } from './app-error';
 import { LoadingService } from './loading.service';
+import { fromServer, toServer } from './wire-format';
 
 /** Requests that must not carry or refresh a token (login, refresh itself). */
 export const ANONYMOUS = new HttpContextToken(() => false);
@@ -26,6 +28,22 @@ const RETRY_DELAY_MS = 400;
 
 export const correlationInterceptor: HttpInterceptorFn = (request, next) =>
   next(request.clone({ setHeaders: { [HEADERS.correlationId]: crypto.randomUUID() } }));
+
+export const timeoutInterceptor: HttpInterceptorFn = (request, next) =>
+  next(request.timeout ? request : request.clone({ timeout: REQUEST_TIMEOUT_MS }));
+
+/** Every request and answer of our API goes through here, so no other code knows the raw format. */
+export const wireFormatInterceptor: HttpInterceptorFn = (request, next) => {
+  const { apiBaseUrl, serverUtcOffset } = inject(APP_CONFIG);
+  if (!request.url.startsWith(`${apiBaseUrl}/`)) {
+    return next(request);
+  }
+  return next(request.clone({ body: toServer(request.body, serverUtcOffset) })).pipe(
+    map((event) =>
+      event instanceof HttpResponse ? event.clone({ body: fromServer(event.body, serverUtcOffset) }) : event,
+    ),
+  );
+};
 
 export const loadingInterceptor: HttpInterceptorFn = (request, next) => {
   if (request.context.get(SILENT)) {
@@ -49,18 +67,20 @@ export const authInterceptor: HttpInterceptorFn = (request, next) => {
   const token = auth.accessToken();
   return next(withToken(request, token)).pipe(
     catchError((error: unknown) => {
-      if (!(error instanceof HttpErrorResponse) || error.status !== 401) {
+      if (!isSessionRefusal(error)) {
         return throwError(() => error);
       }
-      // One refresh, one replay: a second 401 surfaces instead of looping.
-      return auth.refreshAfter(token).pipe(switchMap((fresh) => next(withToken(request, fresh))));
+      // One refresh, one replay: a second refusal surfaces instead of looping.
+      return auth
+        .refreshAfter(token)
+        .pipe(switchMap(({ accessToken }) => next(withToken(request, accessToken))));
     }),
   );
 };
 
+/** Reads only: the backend has no idempotency key, so repeating a write could apply it twice. */
 export const retryInterceptor: HttpInterceptorFn = (request, next) => {
-  const repeatable = ['GET', 'HEAD'].includes(request.method) || request.headers.has(HEADERS.idempotencyKey);
-  if (!repeatable) {
+  if (!['GET', 'HEAD'].includes(request.method)) {
     return next(request);
   }
   return next(request).pipe(
@@ -79,6 +99,8 @@ export const API_INTERCEPTORS: HttpInterceptorFn[] = [
   loadingInterceptor,
   errorInterceptor,
   correlationInterceptor,
+  timeoutInterceptor,
+  wireFormatInterceptor,
   authInterceptor,
   retryInterceptor,
 ];

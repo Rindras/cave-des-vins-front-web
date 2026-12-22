@@ -2,7 +2,6 @@ import type {
   CashSessionStatus,
   DistributionStatus,
   ExpenseStatus,
-  ManagerRemunerationType,
   PaymentMethod,
   SalaryPaymentStatus,
 } from '../enums';
@@ -17,17 +16,23 @@ export interface Expense extends Identifiable {
   readonly expenseDate: BusinessDate;
   readonly dueDate?: BusinessDate;
   readonly paymentMethod?: PaymentMethod;
+  readonly paymentDate?: UtcTimestamp;
   readonly status: ExpenseStatus;
-  readonly recurring: boolean;
   readonly notes?: string;
-  readonly attachmentName?: string;
+}
+
+export interface ExpenseCategory extends Identifiable {
+  readonly name: string;
+  readonly description?: string;
+  readonly expenseType: string;
+  readonly active: boolean;
 }
 
 export interface RecurringExpense extends Identifiable {
   readonly categoryId: string;
   readonly categoryName: string;
   readonly description: string;
-  readonly expectedAmount: Money;
+  readonly amount: Money;
   readonly frequency: string;
   readonly startDate: BusinessDate;
   readonly endDate?: BusinessDate;
@@ -35,11 +40,13 @@ export interface RecurringExpense extends Identifiable {
   readonly active: boolean;
 }
 
-export interface SalaryConfiguration extends Identifiable {
+export interface SalaryRecord extends Identifiable {
   readonly employeeId: string;
   readonly employeeName: string;
   readonly baseSalary: Money;
   readonly effectiveFrom: BusinessDate;
+  readonly effectiveUntil?: BusinessDate;
+  readonly active: boolean;
 }
 
 export interface SalaryPayment extends Identifiable {
@@ -47,68 +54,52 @@ export interface SalaryPayment extends Identifiable {
   readonly employeeName: string;
   /** `YYYY-MM` */
   readonly period: string;
-  readonly baseSalary: Money;
+  readonly baseAmount: Money;
   readonly bonuses: Money;
   readonly deductions: Money;
   readonly netAmount: Money;
+  readonly paymentMethod?: PaymentMethod;
+  readonly paymentDate?: BusinessDate;
   readonly status: SalaryPaymentStatus;
-  readonly paidAt?: UtcTimestamp;
-}
-
-export interface ManagerRemuneration extends Identifiable {
-  readonly type: ManagerRemunerationType;
-  readonly amount: Money;
-  readonly date: BusinessDate;
-  readonly reference?: string;
   readonly notes?: string;
 }
 
 export interface CashRegister extends Identifiable {
   readonly name: string;
-  readonly type: string;
-  readonly balance: Money;
+  readonly registerType: string;
   readonly active: boolean;
 }
 
 export interface CashSession extends Identifiable {
-  readonly registerId: string;
+  readonly cashRegisterId: string;
   readonly registerName: string;
-  readonly openedBy: string;
+  readonly openedByName: string;
   readonly openedAt: UtcTimestamp;
+  readonly closedByName?: string;
   readonly closedAt?: UtcTimestamp;
   readonly openingBalance: Money;
-  readonly expectedBalance: Money;
-  readonly actualBalance?: Money;
+  readonly expectedBalance?: Money;
+  readonly closingBalance?: Money;
   readonly difference?: Money;
-  readonly closingNotes?: string;
   readonly status: CashSessionStatus;
 }
 
 export interface FinancialTransaction extends Identifiable {
-  readonly createdAt: UtcTimestamp;
-  readonly type: string;
+  readonly transactionDate: UtcTimestamp;
+  readonly transactionType: string;
   readonly amount: Money;
+  readonly cashRegisterId?: string;
   readonly registerName: string;
-  readonly reference?: string;
+  readonly description?: string;
   readonly userName: string;
 }
 
 export interface Partner extends Identifiable {
   readonly name: string;
+  readonly contactInformation?: string;
   /** Ownership in basis points: 5000 = 50%. */
   readonly ownershipBps: number;
-  readonly totalContributions: Money;
   readonly active: boolean;
-}
-
-export interface CapitalContribution extends Identifiable {
-  readonly partnerId: string;
-  readonly partnerName: string;
-  readonly amount: Money;
-  readonly date: BusinessDate;
-  readonly contributionType: string;
-  readonly paymentMethod: PaymentMethod;
-  readonly reference?: string;
 }
 
 export interface PartnerShare {
@@ -118,7 +109,8 @@ export interface PartnerShare {
 }
 
 export interface ProfitDistribution extends Identifiable {
-  readonly period: string;
+  readonly periodStart: BusinessDate;
+  readonly periodEnd: BusinessDate;
   readonly netProfit: Money;
   readonly reinvestmentBps: number;
   readonly reinvestmentAmount: Money;

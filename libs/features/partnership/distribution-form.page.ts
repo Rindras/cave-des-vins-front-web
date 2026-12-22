@@ -5,13 +5,14 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { API_PATHS, Clock } from '@cave/core';
 import { Submission, remoteData } from '@cave/crud';
-import { ResourceApiService } from '@cave/data-access';
+import { InsightsService, ResourceApiService } from '@cave/data-access';
 import {
   DEFAULT_REINVESTMENT_BPS,
-  type FinancialSummary,
   type Partner,
   type ProfitDistribution,
+  monthRange,
   previewDistribution,
+  summarizeFinances,
 } from '@cave/domain';
 import {
   ErrorStateComponent,
@@ -22,7 +23,7 @@ import {
 } from '@cave/shared';
 import { forkJoin } from 'rxjs';
 
-/** Preview of a distribution. The backend recalculates every amount before saving it. */
+/** Preview of a distribution. The backend splits the amount again when it saves it. */
 @Component({
   selector: 'cdv-distribution-form-page',
   imports: [
@@ -40,22 +41,25 @@ import { forkJoin } from 'rxjs';
 })
 export class DistributionFormPage {
   private readonly api = inject(ResourceApiService);
+  private readonly insights = inject(InsightsService);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   protected readonly submission = inject(Submission);
 
   protected readonly period = signal(inject(Clock).today().slice(0, 7));
-  protected readonly source = remoteData(this.period, (period) =>
+  private readonly range = computed(() => monthRange(this.period()));
+  protected readonly source = remoteData(this.range, (range) =>
     forkJoin({
-      summary: this.api.get<FinancialSummary>(API_PATHS.financeSummary, { period }),
+      records: this.insights.records(range),
       partners: this.api.all<Partner>(API_PATHS.partners),
-      settings: this.api.get<{ defaultReinvestmentBps?: number }>(API_PATHS.settings),
     }),
   );
-  protected readonly reinvestmentBps = linkedSignal(
-    () => this.source.value()?.settings.defaultReinvestmentBps ?? DEFAULT_REINVESTMENT_BPS,
-  );
-  protected readonly netProfit = computed(() => this.source.value()?.summary.operatingResult ?? 0);
+  /** Suggested from the records of the month; the backend trusts the amount it receives. */
+  protected readonly netProfit = linkedSignal(() => {
+    const records = this.source.value()?.records;
+    return records?.complete ? Math.max(summarizeFinances(records, this.range()).operatingResult, 0) : 0;
+  });
+  protected readonly reinvestmentBps = signal(DEFAULT_REINVESTMENT_BPS);
   protected readonly preview = computed(() => {
     const partners = this.source.value()?.partners.filter(({ active }) => active);
     try {
@@ -71,15 +75,24 @@ export class DistributionFormPage {
     }
   }
 
+  protected setProfit(value: number): void {
+    this.netProfit.set(Number.isSafeInteger(value) && value >= 0 ? value : 0);
+  }
+
   protected setReinvestment(percent: number): void {
     this.reinvestmentBps.set(Number.isFinite(percent) ? Math.round(percent * 100) : -1);
   }
 
   protected async save(): Promise<void> {
-    const body = { period: this.period(), reinvestmentBps: this.reinvestmentBps() };
+    const { from, to } = this.range();
+    const body = {
+      periodStart: from,
+      periodEnd: to,
+      netDistributableProfit: this.netProfit(),
+      reinvestmentBps: this.reinvestmentBps(),
+    };
     const saved = await this.submission.send(
-      body,
-      (key) => this.api.post<ProfitDistribution>(API_PATHS.distributions, body, key),
+      () => this.api.post<ProfitDistribution>(API_PATHS.distributions, body),
       { success: $localize`Saved` },
     );
     if (saved) {

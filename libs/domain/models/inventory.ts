@@ -4,7 +4,8 @@ import type { Identifiable, UtcTimestamp } from './common';
 export interface InventoryItem {
   readonly productId: string;
   readonly productName: string;
-  readonly sku: string;
+  /** Only known while counting on the device. */
+  readonly sku?: string;
   readonly barcode?: string;
   readonly theoreticalQuantity: number;
   /** `null` until the product has been counted. */

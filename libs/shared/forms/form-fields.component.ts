@@ -4,7 +4,6 @@ import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
-import { FileUploadComponent } from '../components/file-upload.component';
 import { errorMessage } from '../validators';
 import type { FieldDef, FieldType, Option } from './field';
 
@@ -14,14 +13,7 @@ const AUTOCOMPLETE: Partial<Record<FieldType, string>> = { password: 'new-passwo
 /** Renders field definitions as a responsive, accessible reactive form section. */
 @Component({
   selector: 'cdv-form-fields',
-  imports: [
-    ReactiveFormsModule,
-    MatCheckboxModule,
-    MatFormFieldModule,
-    MatInputModule,
-    MatSelectModule,
-    FileUploadComponent,
-  ],
+  imports: [ReactiveFormsModule, MatCheckboxModule, MatFormFieldModule, MatInputModule, MatSelectModule],
   templateUrl: './form-fields.component.html',
   styles: `
     .fields {

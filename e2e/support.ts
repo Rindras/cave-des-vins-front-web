@@ -4,11 +4,12 @@ import { type Page, expect } from '@playwright/test';
 export const PASSWORD = 'demo-password';
 
 export async function signIn(page: Page, username: string, password = PASSWORD): Promise<void> {
-  await page.getByLabel('Username or email').fill(username);
+  await page.getByLabel('Username').fill(username);
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();
 }
 
+/** Loads the page from scratch. A browser keeps no session, so this always includes signing in. */
 export async function openAs(page: Page, username: string, path = '/dashboard'): Promise<void> {
   await page.goto(path);
   await signIn(page, username);
@@ -16,7 +17,7 @@ export async function openAs(page: Page, username: string, path = '/dashboard'):
 }
 
 export async function choose(page: Page, field: string, option: string): Promise<void> {
-  await page.getByLabel(field, { exact: true }).click();
+  await page.getByRole('combobox', { name: field, exact: true }).click();
   await page.getByRole('option', { name: option }).click();
 }
 

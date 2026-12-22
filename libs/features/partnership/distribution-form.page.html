@@ -7,6 +7,19 @@
       <input #month matInput type="month" [value]="period()" (change)="setPeriod(month.value)" />
     </mat-form-field>
     <mat-form-field subscriptSizing="dynamic">
+      <mat-label i18n>Net distributable profit</mat-label>
+      <input
+        #profit
+        matInput
+        type="number"
+        min="0"
+        inputmode="numeric"
+        [value]="netProfit()"
+        (change)="setProfit(profit.valueAsNumber)"
+      />
+      <span matTextSuffix>&nbsp;Ar</span>
+    </mat-form-field>
+    <mat-form-field subscriptSizing="dynamic">
       <mat-label i18n>Reinvestment</mat-label>
       <input
         #percent
@@ -43,7 +56,9 @@
       </table>
     </section>
     <div class="row">
-      <span class="muted" i18n>The server checks these amounts before saving.</span>
+      <span class="muted" i18n>
+        The profit is suggested from the sales, expenses and salaries of the month. Check it before saving.
+      </span>
       <span class="spacer"></span>
       <button
         matButton="filled"
