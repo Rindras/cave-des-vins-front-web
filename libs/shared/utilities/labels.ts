@@ -87,6 +87,7 @@ const CODES: Readonly<Record<string, string>> = {
   STOCK_ADJUSTED: $localize`Stock adjusted`,
   INVENTORY_VALIDATED: $localize`Inventory validated`,
   PURCHASE_ORDER_RECEIVED: $localize`Purchase received`,
+  PAYMENT_RECORDED: $localize`Payment recorded`,
   EXPENSE_CREATED: $localize`Expense recorded`,
   SALARY_PAID: $localize`Salary paid`,
   PARTNER_CONTRIBUTION_ADDED: $localize`Partner contribution`,

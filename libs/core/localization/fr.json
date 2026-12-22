@@ -166,7 +166,6 @@
   "5722353260643724736": "Mode de paiement",
   "1542633187140099095": "Payé le",
   "2418059782681249581": "Enregistrer le paiement",
-  "1497746824604627824": "Une fois payée, la dépense ne peut plus être annulée.",
   "1274961038044999880": "Annuler la dépense",
   "3756753012043125834": "Cette action est définitive.",
   "4804518417583016056": "une dépense récurrente",
@@ -538,5 +537,17 @@
   "1509763615467850405": "MM/AAAA",
   "739880801667335279": "Dates",
   "3180277363708083959": "Saisissez une date qui existe, ou choisissez-la dans le calendrier.",
-  "5156857328158024958": "Le formulaire en cours n’est pas encore enregistré. Changer de langue efface ce que vous y avez saisi."
+  "5156857328158024958": "Le formulaire en cours n’est pas encore enregistré. Changer de langue efface ce que vous y avez saisi.",
+  "1649173113211709119": "Pour en ajouter une : Finances, puis Catégories.",
+  "7052885666016103098": "Enregistrée le",
+  "7429891091808155281": "Une fois payée, la dépense ne peut plus être annulée. Un paiement en espèces est déduit de la session de caisse ouverte ; si aucune n’est ouverte, il manque dans le solde de la caisse.",
+  "9020213252739734396": "Date de paiement",
+  "6382183523404170758": "Aujourd’hui si le champ est vide.",
+  "629582724498967131": "Saisissez au plus {$length} caractères.",
+  "7234954118856328620": "Ouvrir le document",
+  "8778853916514816015": "Lien vers la facture ou le reçu",
+  "470546905591534295": "Adresse du document, commençant par https://",
+  "1224462061498165158": "Facture ou reçu",
+  "2933495223584237168": "Paiement enregistré",
+  "2683183668571415174": "Saisissez une adresse commençant par https://"
 }

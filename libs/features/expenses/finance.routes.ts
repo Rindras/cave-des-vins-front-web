@@ -21,6 +21,21 @@ const categoryField: FieldDef = {
   optionsFrom: { path: API_PATHS.expenseCategories, label: 'name' },
 };
 
+const requiredCategory: FieldDef = {
+  ...categoryField,
+  required: true,
+  hint: $localize`To add one: Finance, then Categories.`,
+};
+
+/** The backend stores the address of a document, not the document itself. */
+const attachmentField: FieldDef = {
+  key: 'attachmentUrl',
+  label: $localize`Link to the bill or receipt`,
+  type: 'url',
+  maxLength: 1000,
+  hint: $localize`Address of the document, starting with https://`,
+};
+
 const EXPENSES: ResourceDefinition<Expense> = {
   endpoint: API_PATHS.expenses,
   title: $localize`Expenses`,
@@ -52,15 +67,15 @@ const EXPENSES: ResourceDefinition<Expense> = {
   ],
   form: {
     createPermission: permission,
-    // The backend cannot change an expense: a wrong one is cancelled and entered again.
-    updatePermission: null,
+    editable: ({ status }) => status === 'PENDING' || status === 'OVERDUE',
     validators: [dateOrderValidator('expenseDate', 'dueDate')],
     fields: [
-      { key: 'description', label: $localize`Description`, type: 'text', required: true },
-      { ...categoryField, required: true },
+      { key: 'description', label: $localize`Description`, type: 'text', required: true, maxLength: 500 },
+      requiredCategory,
       { key: 'amount', label: $localize`Amount`, type: 'money', required: true, min: 1 },
       { key: 'expenseDate', label: $localize`Expense date`, type: 'date', required: true },
       { key: 'dueDate', label: $localize`Due date`, type: 'date' },
+      attachmentField,
       { key: 'notes', label: $localize`Notes`, type: 'textarea' },
     ],
   },
@@ -76,7 +91,9 @@ const EXPENSES: ResourceDefinition<Expense> = {
         { key: 'status', label: $localize`Payment`, format: 'status' },
         { key: 'paymentMethod', label: $localize`Payment method`, format: 'code' },
         { key: 'paymentDate', label: $localize`Paid on`, format: 'datetime' },
+        { key: 'attachmentUrl', label: $localize`Bill or receipt`, format: 'link' },
         { key: 'notes', label: $localize`Notes` },
+        { key: 'createdAt', label: $localize`Recorded on`, format: 'datetime' },
       ],
     },
   ],
@@ -87,7 +104,7 @@ const EXPENSES: ResourceDefinition<Expense> = {
       path: 'pay',
       permission,
       visible: (expense) => !settled(expense),
-      confirm: $localize`Once paid, the expense can no longer be cancelled.`,
+      confirm: $localize`Once paid, the expense can no longer be cancelled. A cash payment is deducted from the open cash session; if none is open, it is missing from the cash balance.`,
       fields: [
         {
           key: 'paymentMethod',
@@ -95,6 +112,12 @@ const EXPENSES: ResourceDefinition<Expense> = {
           type: 'select',
           required: true,
           options: paymentMethods,
+        },
+        {
+          key: 'paymentDate',
+          label: $localize`Payment date`,
+          type: 'date',
+          hint: $localize`Today if left empty.`,
         },
       ],
     },
@@ -124,21 +147,22 @@ const RECURRING: ResourceDefinition<RecurringExpense> = {
   ],
   form: {
     createPermission: permission,
-    updatePermission: null,
     validators: [dateOrderValidator('startDate', 'endDate')],
     fields: [
-      { key: 'description', label: $localize`Description`, type: 'text', required: true },
-      { ...categoryField, required: true },
+      { key: 'description', label: $localize`Description`, type: 'text', required: true, maxLength: 500 },
+      { ...requiredCategory, createOnly: true },
       { key: 'amount', label: $localize`Amount`, type: 'money', required: true, min: 1 },
       {
         key: 'frequency',
         label: $localize`Frequency`,
         type: 'select',
         required: true,
+        createOnly: true,
         options: ['MONTHLY', 'QUARTERLY', 'YEARLY'].map((value) => ({ value, label: codeLabel(value) })),
       },
-      { key: 'startDate', label: $localize`Start date`, type: 'date', required: true },
+      { key: 'startDate', label: $localize`Start date`, type: 'date', required: true, createOnly: true },
       { key: 'endDate', label: $localize`End date`, type: 'date' },
+      attachmentField,
     ],
   },
   sections: [
@@ -150,6 +174,7 @@ const RECURRING: ResourceDefinition<RecurringExpense> = {
         { key: 'startDate', label: $localize`Start date`, format: 'date' },
         { key: 'endDate', label: $localize`End date`, format: 'date' },
         { key: 'nextDueDate', label: $localize`Next due`, format: 'date' },
+        { key: 'attachmentUrl', label: $localize`Bill or receipt`, format: 'link' },
         { key: 'active', label: $localize`Status`, format: 'status' },
       ],
     },
@@ -190,7 +215,7 @@ const EXPENSE_CATEGORIES: ResourceDefinition<ExpenseCategory> = {
     createPermission: permission,
     updatePermission: null,
     fields: [
-      { key: 'name', label: $localize`Name`, type: 'text', required: true },
+      { key: 'name', label: $localize`Name`, type: 'text', required: true, maxLength: 150 },
       {
         key: 'expenseType',
         label: $localize`Type`,
@@ -198,7 +223,7 @@ const EXPENSE_CATEGORIES: ResourceDefinition<ExpenseCategory> = {
         required: true,
         options: ['FIXED', 'VARIABLE', 'EXCEPTIONAL'].map((value) => ({ value, label: codeLabel(value) })),
       },
-      { key: 'description', label: $localize`Description`, type: 'textarea' },
+      { key: 'description', label: $localize`Description`, type: 'textarea', maxLength: 500 },
     ],
   },
 };

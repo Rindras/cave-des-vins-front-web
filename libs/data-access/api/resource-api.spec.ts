@@ -1,7 +1,7 @@
 import { HttpTestingController } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { LocalDatabase, SessionStore } from '@cave/core';
-import { PERMISSIONS, type Sale } from '@cave/domain';
+import { type Expense, PERMISSIONS, type Sale } from '@cave/domain';
 import { aProduct, aUser, provideTesting, until } from '@cave/testing';
 import { firstValueFrom } from 'rxjs';
 import { ResourceApiService } from './resource-api.service';
@@ -65,6 +65,38 @@ describe('ResourceApiService', () => {
       ),
     );
     expect((await result).map(({ id }) => id)).toEqual(['2']);
+  });
+
+  it('marks unpaid expenses as overdue, and sends the day of a payment as a date-time', async () => {
+    vi.useFakeTimers({ now: new Date('2026-03-10T22:00:00Z'), toFake: ['Date'] }); // The 11th in the shop.
+    const expense = (id: number, status: string, dueDate: string | null) => ({
+      id,
+      status,
+      dueDate,
+      amount: 5,
+    });
+    const result = firstValueFrom(api.all<Expense>('expenses'));
+    (await next('expenses')).flush(
+      pageOf([
+        expense(1, 'PENDING', '2026-03-10'),
+        expense(2, 'PENDING', '2026-03-11'),
+        expense(3, 'PENDING', null),
+        expense(4, 'PAID', '2026-03-01'),
+      ]),
+    );
+    expect((await result).map(({ status }) => status)).toEqual(['OVERDUE', 'PENDING', 'PENDING', 'PAID']);
+
+    const pay = async (paymentDate: string | null) => {
+      const sent = firstValueFrom(api.post('expenses/1/pay', { paymentMethod: 'CASH', paymentDate }));
+      const request = await next('expenses/1/pay');
+      request.flush({});
+      await sent;
+      return request.request.body as unknown;
+    };
+    expect(await pay('2026-03-02')).toEqual({ paymentMethod: 'CASH', paymentDate: '2026-03-02T12:00:00' });
+    expect(await pay('2026-03-11')).toEqual({ paymentMethod: 'CASH' });
+    expect(await pay(null)).toEqual({ paymentMethod: 'CASH' });
+    vi.useRealTimers();
   });
 
   it('adds the payments to a single sale', async () => {

@@ -72,7 +72,7 @@ export class ResourceApiService {
   }
 
   private send<T>(method: 'POST' | 'PUT' | 'PATCH', path: string, body: object): Observable<T> {
-    const written = adapterFor(path).write?.({ ...body }) ?? body;
+    const written = adapterFor(path).write?.({ ...body }, this.day(new Date().toISOString()) ?? '') ?? body;
     return this.client.send<T>(method, path, written).pipe(tap(() => this.names.invalidate()));
   }
 

@@ -23,7 +23,7 @@ export interface ResourceAdapter {
   readonly names?: readonly NameKind[];
   readonly read?: (row: ApiRow, name: NameLookup, day: DayOf) => ApiRow;
   /** Body the backend expects, from the one the application sends. */
-  readonly write?: (body: Fields) => Fields;
+  readonly write?: (body: Fields, today: string) => Fields;
   /** Sort of the backend, written with the application's field name. */
   readonly serverSort?: string;
   /** Backend field that `serverSort` stands for, when it is a date: allows loading one period only. */
@@ -62,6 +62,11 @@ const INVENTORY_STATUSES: Readonly<Record<string, string>> = {
   IN_PROGRESS: 'SUBMITTED',
   COMPLETED: 'VALIDATED',
 };
+
+/** The backend knows the status OVERDUE but never sets it. */
+function expenseStatus({ status, dueDate }: ApiRow, today = ''): unknown {
+  return status === 'PENDING' && typeof dueDate === 'string' && dueDate < today ? 'OVERDUE' : status;
+}
 
 const MOVEMENTS: ResourceAdapter = {
   names: ['product', 'user'],
@@ -201,11 +206,19 @@ export const ADAPTERS: Readonly<Record<string, ResourceAdapter>> = {
     dateKey: 'expenseDate',
     serverSort: 'expenseDate,desc',
     serverDate: 'expenseDate',
-    read: (row, name) => ({
+    read: (row, name, day) => ({
       ...row,
       amount: amount(row['amount']),
       categoryName: name('expenseCategory', row['categoryId']),
+      status: expenseStatus(row, day(new Date().toISOString())),
     }),
+  },
+  [`${P.expenses}/:id/pay`]: {
+    // The backend expects a time as well, and takes the current one when there is none.
+    write: ({ paymentDate, ...body }, today) =>
+      typeof paymentDate === 'string' && paymentDate !== today
+        ? { ...body, paymentDate: `${paymentDate}T12:00:00` }
+        : body,
   },
   [P.expenseCategories]: { listOnly: true },
   [P.recurringExpenses]: {

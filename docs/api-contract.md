@@ -71,6 +71,21 @@ shown.
 There is no change feed either: the catalogue is compared with the local copy, and stock follows the movements recorded
 since the last run (`catalogue-api.service.ts`).
 
+## Expenses
+
+Compared with section 11 of the backend's `requirements.txt` on 2026-12-22:
+
+- **Overdue**: the backend never sets `OVERDUE`. The frontend shows it for a pending expense whose due date has passed.
+- **Payment**: `paymentDate` is a date-time. The frontend asks for a day and sends noon, or nothing for today.
+- **Cash payment**: recorded in the first open cash session, at the current time. Without an open session it is recorded
+  nowhere, without an error.
+- **Recurring expenses**: generated every day at 06:00 until `endDate`, then deactivated.
+- **Changes** (`PUT`): an expense while it is `PENDING`; for a recurring expense, only the description, the amount, the
+  end date and the link. They are not written to the audit log.
+- **Attachments**: `attachmentUrl` is the address of a document stored elsewhere. The backend receives no files.
+- **Asked for, but missing in the backend**: partial payments, file upload, an audit entry for the changes, payments and
+  cancellations of expenses. `recurringExpenseId` and `createdBy` are not in the answers.
+
 ## Calculated by the frontend
 
 The dashboard endpoint leaves several indicators at zero and reports are not all available, so both are calculated from
@@ -79,12 +94,11 @@ sales, expenses and salary payments (`libs/domain/business-rules/finance.ts`).
 ## Not available, therefore absent from the application
 
 Product images and attachments, device management, notifications sent by the server, manager remuneration, PDF and Excel
-exports, editing an expense, listing the contributions of partners.
+exports, listing the contributions of partners.
 
 ## Known limits of the backend
 
-- Cash transactions and audit logs are never written. The expected balance of a cash session is its opening balance.
-- Validating an inventory replaces stock with the counted quantity, even for products sold since the count.
-- Purchase prices are sent to everyone who can read products; the frontend only hides them.
-- A deactivated user keeps access until their tokens expire, and can renew them.
-- CORS does not allow the mobile applications (`https://localhost`, `capacitor://localhost`).
+- Audit logs cover sales and their payments, inventory validation and the creation of expenses only.
+- A deactivated user keeps access until their access token expires (15 minutes), but can no longer renew it.
+- CORS allows the mobile applications (`https://localhost`, `capacitor://localhost`) only if they are listed in
+  `APP_CORS_ALLOWED_ORIGINS`.

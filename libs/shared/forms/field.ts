@@ -1,6 +1,6 @@
 import { FormControl, FormGroup, type ValidatorFn, Validators } from '@angular/forms';
 import type { Permission } from '@cave/domain';
-import { integerValidator, notBlankValidator } from '../validators';
+import { integerValidator, notBlankValidator, webAddressValidator } from '../validators';
 
 export interface Option {
   readonly value: string;
@@ -12,6 +12,7 @@ export type FieldType =
   | 'textarea'
   | 'email'
   | 'tel'
+  | 'url'
   | 'password'
   | 'number'
   | 'money'
@@ -30,6 +31,8 @@ export interface FieldDef {
   readonly min?: number;
   readonly max?: number;
   readonly minLength?: number;
+  /** Size of the column in the backend, which fails without a clear message beyond it. */
+  readonly maxLength?: number;
   readonly hint?: string;
   readonly options?: readonly Option[];
   /** Backend list that provides the options, resolved by the page. */
@@ -50,7 +53,7 @@ export interface FieldDef {
 }
 
 const NUMERIC: readonly FieldType[] = ['number', 'money', 'percent'];
-const ERASABLE: readonly FieldType[] = ['text', 'textarea', 'tel', 'email'];
+const ERASABLE: readonly FieldType[] = ['text', 'textarea', 'tel', 'url', 'email'];
 
 export function buildForm(
   fields: readonly FieldDef[],
@@ -81,6 +84,9 @@ function validatorsFor(field: FieldDef): ValidatorFn[] {
   if (field.type === 'email') {
     validators.push(Validators.email);
   }
+  if (field.type === 'url') {
+    validators.push(webAddressValidator);
+  }
   if (field.type === 'money' || field.type === 'number') {
     validators.push(integerValidator);
   }
@@ -95,6 +101,9 @@ function validatorsFor(field: FieldDef): ValidatorFn[] {
   }
   if (field.minLength) {
     validators.push(Validators.minLength(field.minLength));
+  }
+  if (field.maxLength) {
+    validators.push(Validators.maxLength(field.maxLength));
   }
   return validators;
 }

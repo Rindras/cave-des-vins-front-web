@@ -19,6 +19,8 @@ export interface Expense extends Identifiable {
   readonly paymentDate?: UtcTimestamp;
   readonly status: ExpenseStatus;
   readonly notes?: string;
+  readonly attachmentUrl?: string;
+  readonly createdAt?: UtcTimestamp;
 }
 
 export interface ExpenseCategory extends Identifiable {
@@ -37,6 +39,7 @@ export interface RecurringExpense extends Identifiable {
   readonly startDate: BusinessDate;
   readonly endDate?: BusinessDate;
   readonly nextDueDate?: BusinessDate;
+  readonly attachmentUrl?: string;
   readonly active: boolean;
 }
 

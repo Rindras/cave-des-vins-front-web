@@ -283,6 +283,28 @@ const toggle =
   ({ params: [id], body }) =>
     Object.assign(find(name, id), { active: body.active });
 
+const payExpense = moveTo('expenses', ['PENDING', 'PARTIALLY_PAID', 'OVERDUE'], 'PAID', ({ body }) => ({
+  paymentMethod: body.paymentMethod,
+  paymentDate: body.paymentDate ?? now(),
+}));
+
+/** As in the backend, cash counts only while a session is open, and always at the current time. */
+function recordCash(transactionType, amount, referenceType, referenceId, description, user) {
+  const session = db['cash-sessions'].find(({ status }) => status === 'OPEN');
+  if (session) {
+    add('cash/transactions', {
+      cashRegisterId: session.cashRegisterId,
+      transactionType,
+      amount,
+      transactionDate: now(),
+      referenceType,
+      referenceId,
+      description,
+      userId: user.id,
+    });
+  }
+}
+
 // ---------------------------------------------------------------- routes
 /** Method and path, required authority (or none), and what it does. `:id` matches a number. */
 const ROUTES = [
@@ -416,7 +438,7 @@ const ROUTES = [
     'SALE_CREATE',
     ({ body, user }) => {
       required(body, 'saleId', 'paymentMethod', 'amount');
-      return add('payments', {
+      const payment = add('payments', {
         saleId: Number(body.saleId),
         ...pick(body, 'paymentMethod', 'amount', 'reference'),
         paymentDate: body.paymentDate ?? now(),
@@ -424,6 +446,10 @@ const ROUTES = [
         createdBy: user.id,
         createdAt: now(),
       });
+      if (body.paymentMethod === 'CASH') {
+        recordCash('SALE_INCOME', body.amount, 'PAYMENT', payment.id, 'Sale payment', user);
+      }
+      return payment;
     },
   ],
 
@@ -505,7 +531,7 @@ const ROUTES = [
       return add('expenses', {
         expenseNumber: number('EXP'),
         categoryId: Number(body.categoryId),
-        ...pick(body, 'description', 'amount', 'expenseDate', 'dueDate', 'notes'),
+        ...pick(body, 'description', 'amount', 'expenseDate', 'dueDate', 'notes', 'attachmentUrl'),
         status: 'PENDING',
         paymentMethod: null,
         paymentDate: null,
@@ -514,12 +540,36 @@ const ROUTES = [
     },
   ],
   [
+    'PUT expenses/:id',
+    'EXPENSE_CREATE',
+    ({ params: [id], body }) => {
+      const expense = find('expenses', id);
+      expectStatus(expense, 'PENDING');
+      const changes = body.categoryId ? { ...body, categoryId: Number(body.categoryId) } : body;
+      const fields = [
+        'categoryId',
+        'description',
+        'amount',
+        'expenseDate',
+        'dueDate',
+        'notes',
+        'attachmentUrl',
+      ];
+      return update(expense, changes, fields);
+    },
+  ],
+  [
     'POST expenses/:id/pay',
     'EXPENSE_CREATE',
-    moveTo('expenses', ['PENDING', 'PARTIALLY_PAID', 'OVERDUE'], 'PAID', ({ body }) => ({
-      paymentMethod: body.paymentMethod,
-      paymentDate: body.paymentDate ?? now(),
-    })),
+    (request) => {
+      required(request.body, 'paymentMethod');
+      const expense = payExpense(request);
+      if (expense.paymentMethod === 'CASH') {
+        const description = `Expense payment: ${expense.expenseNumber}`;
+        recordCash('EXPENSE_PAYMENT', -expense.amount, 'EXPENSE', expense.id, description, request.user);
+      }
+      return expense;
+    },
   ],
   [
     'POST expenses/:id/cancel',
@@ -543,11 +593,17 @@ const ROUTES = [
       required(body, 'categoryId', 'description', 'amount', 'frequency', 'startDate');
       return add('recurring-expenses', {
         categoryId: Number(body.categoryId),
-        ...pick(body, 'description', 'amount', 'frequency', 'startDate', 'endDate'),
+        ...pick(body, 'description', 'amount', 'frequency', 'startDate', 'endDate', 'attachmentUrl'),
         nextDueDate: body.startDate,
         active: true,
       });
     },
+  ],
+  [
+    'PUT recurring-expenses/:id',
+    'EXPENSE_CREATE',
+    ({ params: [id], body }) =>
+      update(find('recurring-expenses', id), body, ['description', 'amount', 'endDate', 'attachmentUrl']),
   ],
   [
     'PATCH recurring-expenses/:id/status',
@@ -688,10 +744,16 @@ const ROUTES = [
       required(body, 'closingBalance');
       const session = find('cash-sessions', id);
       expectStatus(session, 'OPEN');
+      const expectedBalance = db['cash/transactions']
+        .filter(
+          ({ cashRegisterId, transactionDate }) =>
+            cashRegisterId === session.cashRegisterId && transactionDate >= session.openedAt,
+        )
+        .reduce((sum, { amount }) => sum + amount, session.openingBalance);
       return Object.assign(session, {
         closingBalance: body.closingBalance,
-        expectedBalance: session.openingBalance,
-        difference: body.closingBalance - session.openingBalance,
+        expectedBalance,
+        difference: body.closingBalance - expectedBalance,
         closedBy: user.id,
         closedAt: now(),
         status: 'CLOSED',

@@ -52,11 +52,44 @@ test('records an expense and its payment', async ({ page }) => {
   await page.getByLabel('Expense date').fill('2026-03-01');
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByText(description)).toBeVisible();
+  await page.getByRole('link', { name: 'Edit' }).click();
+  await page.getByLabel('Amount').fill('90000');
+  await page.getByLabel('Link to the bill').fill('javascript:alert(1)');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Enter an address starting with https://')).toBeVisible();
+  await page.getByLabel('Link to the bill').fill('https://example.com/bill.pdf');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText(/90\s000 Ar/)).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Open the document' })).toHaveAttribute(
+    'href',
+    'https://example.com/bill.pdf',
+  );
   await page.getByRole('button', { name: 'Record payment' }).click();
-  await choose(page, 'Payment method', 'Cash');
+  await choose(page, 'Payment method', 'Mobile money');
+  await page.getByRole('textbox', { name: 'Payment date' }).fill('02/03/2026');
   await page.getByRole('dialog').getByRole('button', { name: 'Record payment' }).click();
   await expect(page.getByText('Paid', { exact: true })).toBeVisible();
+  await expect(page.getByText(/02\/03\/2026,? 12:00/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Cancel expense' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Edit' })).toHaveCount(0);
+});
+
+test('changes a recurring expense', async ({ page }) => {
+  const description = unique('Internet');
+  await openAs(page, 'manager', '/finance/recurring/new');
+  await page.getByLabel('Description').fill(description);
+  await choose(page, 'Category', 'Water');
+  await page.getByLabel('Amount').fill('50000');
+  await choose(page, 'Frequency', 'Monthly');
+  await page.getByRole('textbox', { name: 'Start date' }).fill('01/01/2030');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('link', { name: 'Edit' }).click();
+  await expect(page.getByRole('textbox', { name: 'Start date' })).toHaveCount(0);
+  await page.getByLabel('Amount').fill('60000');
+  await page.getByRole('textbox', { name: 'End date' }).fill('31/12/2030');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText(/60\s000 Ar/)).toBeVisible();
+  await expect(page.getByText('31/12/2030')).toBeVisible();
 });
 
 test('pays a salary', async ({ page }) => {
@@ -80,10 +113,31 @@ test('opens and closes a cash session', async ({ page }) => {
   await choose(page, 'Cash register', 'Main register');
   await page.getByLabel('Opening balance').fill('200000');
   await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('button', { name: 'Close session' })).toBeVisible();
+  const session = new URL(page.url()).pathname;
+
+  // An overdue expense paid in cash comes out of the open session.
+  await openAs(page, 'manager', '/finance/expenses/new');
+  await page.getByLabel('Description').fill('Late invoice');
+  await choose(page, 'Category', 'Water');
+  await page.getByLabel('Amount').fill('5000');
+  await page.getByRole('textbox', { name: 'Expense date' }).fill('01/03/2026');
+  await page.getByRole('textbox', { name: 'Due date' }).fill('05/03/2026');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Overdue', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Record payment' }).click();
+  await choose(page, 'Payment method', 'Cash');
+  await page.getByRole('dialog').getByRole('button', { name: 'Record payment' }).click();
+  await expect(page.getByText('Paid', { exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Transactions' }).click();
+  await expect(page.getByRole('row', { name: /Expense payment.*-5\s000 Ar/ })).toBeVisible();
+
+  await openAs(page, 'manager', session);
   await page.getByRole('button', { name: 'Close session' }).click();
   await page.getByLabel('Closing balance').fill('195000');
   await page.getByRole('dialog').getByRole('button', { name: 'Close session' }).click();
-  await expect(page.getByText(/-5\s000 Ar/)).toBeVisible();
+  // Other scenarios may sell for cash at the same time, so the exact balance is not known here.
+  await expect(page.getByText('Closed', { exact: true }).first()).toBeVisible();
 });
 
 test('orders products and receives part of them', async ({ page }) => {

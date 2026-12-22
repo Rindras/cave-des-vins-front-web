@@ -15,6 +15,7 @@ import {
   StatusBadgeComponent,
   ValuePipe,
   columnValue,
+  isWebAddress,
 } from '@cave/shared';
 import { firstValueFrom } from 'rxjs';
 import { ReferenceDataService } from './reference-data.service';
@@ -85,6 +86,7 @@ export class ResourceDetailsPage {
       this.session.can(form.updatePermission ?? form.createPermission) && (form.editable?.(record) ?? true)
     );
   });
+  protected readonly isWebAddress = isWebAddress;
   protected readonly actions = computed(() => this.permitted(this.definition().actions ?? []));
   protected readonly links = computed(() => this.permitted(this.definition().links ?? []));
 

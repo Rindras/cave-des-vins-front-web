@@ -3,7 +3,7 @@ import { APP_CONFIG } from '@cave/core';
 import { codeLabel } from './labels';
 
 export type ValueFormat =
-  'text' | 'code' | 'money' | 'number' | 'percent' | 'date' | 'datetime' | 'status' | 'list';
+  'text' | 'code' | 'money' | 'number' | 'percent' | 'date' | 'datetime' | 'status' | 'list' | 'link';
 
 const EMPTY = '—';
 
