@@ -16,11 +16,22 @@
       </mat-form-field>
       <mat-form-field>
         <mat-label i18n>Order date</mat-label>
-        <input matInput type="date" formControlName="orderDate" />
+        <input matInput [matDatepicker]="ordered" [cdvCalendar]="ordered" formControlName="orderDate" />
+        <mat-datepicker-toggle matIconSuffix [for]="ordered" />
+        <mat-datepicker #ordered />
+        <mat-error>{{ errorMessage(form.controls.orderDate.errors) }}</mat-error>
       </mat-form-field>
-      <mat-form-field floatLabel="always">
+      <mat-form-field>
         <mat-label i18n>Expected delivery</mat-label>
-        <input matInput type="date" formControlName="expectedDeliveryDate" />
+        <input
+          matInput
+          [matDatepicker]="expected"
+          [cdvCalendar]="expected"
+          formControlName="expectedDeliveryDate"
+        />
+        <mat-datepicker-toggle matIconSuffix [for]="expected" />
+        <mat-datepicker #expected />
+        <mat-error>{{ errorMessage(form.controls.expectedDeliveryDate.errors) }}</mat-error>
       </mat-form-field>
       <mat-form-field>
         <mat-label i18n>Notes</mat-label>

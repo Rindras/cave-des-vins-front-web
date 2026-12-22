@@ -15,6 +15,13 @@ interface Sealing {
   readonly key: CryptoKey;
 }
 
+/** An open session. The password is not in it, and the key cannot be exported. */
+export interface OpenVault {
+  readonly name: string;
+  readonly sealing: Sealing;
+  readonly grant: OfflineGrant;
+}
+
 type Envelopes = Readonly<Record<string, Envelope>>;
 
 const PBKDF2_ITERATIONS = 600_000;
@@ -37,8 +44,7 @@ export class OfflineVaultService {
   private readonly config = inject(APP_CONFIG);
   private readonly clock = inject(Clock);
   private readonly device = inject(DeviceService);
-  private current: { readonly name: string; readonly sealing: Sealing; readonly grant: OfflineGrant } | null =
-    null;
+  private current: OpenVault | null = null;
 
   async available(): Promise<boolean> {
     return Object.keys(await this.load()).length > 0;
@@ -56,6 +62,15 @@ export class OfflineVaultService {
       const { name, sealing, grant } = this.current;
       await this.write(name, sealing, grant.profile, refreshToken);
     }
+  }
+
+  /** For a restart of the application: what `resume` needs to continue. */
+  opened(): OpenVault | null {
+    return this.current;
+  }
+
+  resume(vault: OpenVault | null): void {
+    this.current = vault;
   }
 
   /** Forgets the key. What is stored stays readable with the password. */

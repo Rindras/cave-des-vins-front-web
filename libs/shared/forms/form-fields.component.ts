@@ -1,9 +1,11 @@
 import { Component, input } from '@angular/core';
 import { type FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { MatCheckboxModule } from '@angular/material/checkbox';
+import { MatDatepickerModule } from '@angular/material/datepicker';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
+import { CALENDAR_PROVIDERS, CalendarDirective, MonthCalendarDirective } from '../calendar';
 import { errorMessage } from '../validators';
 import type { FieldDef, FieldType, Option } from './field';
 
@@ -13,7 +15,17 @@ const AUTOCOMPLETE: Partial<Record<FieldType, string>> = { password: 'new-passwo
 /** Renders field definitions as a responsive, accessible reactive form section. */
 @Component({
   selector: 'cdv-form-fields',
-  imports: [ReactiveFormsModule, MatCheckboxModule, MatFormFieldModule, MatInputModule, MatSelectModule],
+  imports: [
+    ReactiveFormsModule,
+    MatCheckboxModule,
+    MatDatepickerModule,
+    MatFormFieldModule,
+    MatInputModule,
+    MatSelectModule,
+    CalendarDirective,
+    MonthCalendarDirective,
+  ],
+  providers: CALENDAR_PROVIDERS,
   templateUrl: './form-fields.component.html',
   styles: `
     .fields {

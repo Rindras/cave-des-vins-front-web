@@ -2,9 +2,17 @@
 
 <div class="stack">
   <section class="card row">
-    <mat-form-field subscriptSizing="dynamic" floatLabel="always">
+    <mat-form-field subscriptSizing="dynamic">
       <mat-label i18n>Financial period</mat-label>
-      <input #month matInput type="month" [value]="period()" (change)="setPeriod(month.value)" />
+      <input
+        matInput
+        [matDatepicker]="months"
+        [cdvMonthCalendar]="months"
+        [value]="period()"
+        (dateChange)="setPeriod($event.value)"
+      />
+      <mat-datepicker-toggle matIconSuffix [for]="months" />
+      <mat-datepicker #months />
     </mat-form-field>
     <mat-form-field subscriptSizing="dynamic">
       <mat-label i18n>Net distributable profit</mat-label>

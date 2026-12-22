@@ -1,6 +1,7 @@
 import { Component, computed, inject, linkedSignal, signal } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
+import { MatDatepickerModule } from '@angular/material/datepicker';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { API_PATHS, Clock } from '@cave/core';
@@ -15,9 +16,11 @@ import {
   summarizeFinances,
 } from '@cave/domain';
 import {
+  CALENDAR_PROVIDERS,
   ErrorStateComponent,
   LoadingStateComponent,
   MoneyDisplayComponent,
+  MonthCalendarDirective,
   PageHeaderComponent,
   StatCardComponent,
 } from '@cave/shared';
@@ -28,15 +31,17 @@ import { forkJoin } from 'rxjs';
   selector: 'cdv-distribution-form-page',
   imports: [
     MatButtonModule,
+    MatDatepickerModule,
     MatFormFieldModule,
     MatInputModule,
     ErrorStateComponent,
     LoadingStateComponent,
     MoneyDisplayComponent,
+    MonthCalendarDirective,
     PageHeaderComponent,
     StatCardComponent,
   ],
-  providers: [Submission],
+  providers: [Submission, CALENDAR_PROVIDERS],
   templateUrl: './distribution-form.page.html',
 })
 export class DistributionFormPage {
@@ -69,8 +74,8 @@ export class DistributionFormPage {
     }
   });
 
-  protected setPeriod(value: string): void {
-    if (/^\d{4}-\d{2}$/.test(value)) {
+  protected setPeriod(value: string | null): void {
+    if (value) {
       this.period.set(value);
     }
   }

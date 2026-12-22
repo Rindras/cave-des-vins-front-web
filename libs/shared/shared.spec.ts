@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { FormControl, FormGroup } from '@angular/forms';
 import { Clock } from '@cave/core';
-import { DateRangePickerComponent, FormatterService } from '@cave/shared';
+import { BusinessDateAdapter, DateRangePickerComponent, FormatterService } from '@cave/shared';
 import { provideTesting } from '@cave/testing';
 import { type FieldDef, buildForm, readChanges, readForm } from './forms';
 import { codeLabel, statusPresentation } from './utilities';
@@ -46,6 +46,25 @@ describe('shared', () => {
       dateOrderValidator('from', 'to'),
     );
     expect(group.errors).toEqual({ dateOrder: true });
+  });
+
+  it('reads and writes calendar dates without a timezone', () => {
+    const adapter = TestBed.runInInjectionContext(() => new BusinessDateAdapter());
+    expect(adapter.parse('1/3/2026', 'date')).toBe('2026-03-01');
+    expect(adapter.parse('2026-03-01', 'date')).toBe('2026-03-01');
+    expect(adapter.parse('12/2026', 'month')).toBe('2026-12');
+    expect(adapter.parse(' ', 'date')).toBeNull();
+    for (const wrong of ['31/02/2026', '01/03/20', '2026-03', 'tomorrow']) {
+      expect(adapter.isValid(adapter.parse(wrong, 'date')!), wrong).toBe(false);
+    }
+    expect(adapter.format('2026-03-01', 'date')).toBe('01/03/2026');
+    expect(adapter.format('2026-03', 'month')).toBe('03/2026');
+    expect(adapter.addCalendarMonths('2026-01-31', 1)).toBe('2026-02-28');
+    expect(adapter.addCalendarYears('2028-02-29', -1)).toBe('2027-02-28');
+    expect(adapter.addCalendarDays('2026-12-31', 1)).toBe('2027-01-01');
+    expect(adapter.getDayOfWeek('2026-03-01')).toBe(0);
+    expect(adapter.getDayOfWeekNames('long')[0]).toBe('Sunday');
+    expect(adapter.deserialize('')).toBeNull();
   });
 
   it('switches period from the presets', async () => {

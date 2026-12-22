@@ -61,6 +61,8 @@ formats in `libs/shared/utilities/formatter.service.ts`. Read those before inven
   applies a repeated request twice, so never retry one automatically.
 - A field `permission` only hides: the backend sends the value anyway. Copy the permission of the purchase price in
   `products.routes.ts` for costs and margins.
+- Dates are `type: 'date'` and months `type: 'month'` in a definition. In a custom template use `matDatepicker` with
+  `cdvCalendar` or `cdvMonthCalendar`, and add `CALENDAR_PROVIDERS` to the component. Values stay `YYYY-MM-DD` text.
 - User-visible text is English, in `$localize` in TypeScript and `i18n` in templates. Run `npm run i18n:check`: it prints
   the identifier of each text without a translation. Add the French to `libs/core/localization/fr.json`, and keep the
   `{$...}` placeholders. Changing an English text changes its identifier.

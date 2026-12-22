@@ -1,5 +1,6 @@
-import { DOCUMENT } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { provideTesting } from '@cave/testing';
+import { RestartService } from '../platform';
 import { LanguageService } from './language.service';
 import { preferredLanguage, rememberLanguage } from './language';
 
@@ -27,13 +28,11 @@ describe('language', () => {
     expect(preferredLanguage()).toBe('fr');
   });
 
-  it('remembers the choice, then restarts the application', () => {
-    const reload = vi.fn();
-    TestBed.configureTestingModule({
-      providers: [{ provide: DOCUMENT, useValue: { location: { reload } } }],
-    });
-    TestBed.runInInjectionContext(() => new LanguageService()).change('fr');
+  it('remembers the choice, then restarts the application', async () => {
+    TestBed.configureTestingModule({ providers: provideTesting() });
+    const restart = vi.spyOn(TestBed.inject(RestartService), 'restart').mockResolvedValue();
+    await TestBed.inject(LanguageService).change('fr');
     expect(preferredLanguage()).toBe('fr');
-    expect(reload).toHaveBeenCalledOnce();
+    expect(restart).toHaveBeenCalledOnce();
   });
 });

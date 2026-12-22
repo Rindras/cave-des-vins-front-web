@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { PASSWORD, openAs } from './support';
+import { openAs } from './support';
 
 test.describe('on a French device', () => {
   test.use({ locale: 'fr-MG' });
@@ -24,20 +24,34 @@ test('changes to French without a connection, then sells', async ({ page, contex
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
   await expect(page.getByRole('button', { name: 'Rosé des Essais' })).toBeVisible();
 
+  await page.getByRole('button', { name: 'Rosé des Essais' }).click();
   await context.setOffline(true);
   await page.getByRole('button', { name: 'cashier' }).click();
   await page.getByRole('menuitem', { name: 'Français' }).click();
-  await page.getByRole('button', { name: 'Change language' }).click();
 
-  await page.getByLabel('Nom d’utilisateur').fill('cashier');
-  await page.getByLabel('Mot de passe', { exact: true }).fill(PASSWORD);
-  await page.getByRole('button', { name: 'Se connecter' }).click();
-  // Back on the page where the language was changed.
-  await page.getByRole('button', { name: 'Rosé des Essais' }).click();
+  // Same page, still signed in, with the product already in the cart.
   await page.getByRole('button', { name: /^Encaisser/ }).click();
   await expect(page.getByRole('dialog')).toContainText('Espèces');
   await page.getByRole('button', { name: 'Montant exact' }).click();
   await page.getByRole('button', { name: 'Valider la vente' }).click();
   await expect(page.getByText('Vente enregistrée sur cet appareil')).toBeVisible();
   await expect(page.locator('cdv-header cdv-sync-status')).toContainText('Hors ligne');
+
+  // The session is complete: the sale is sent without asking for the password.
+  await context.setOffline(false);
+  await expect(page.locator('cdv-header cdv-sync-status')).toContainText('À jour');
+});
+
+test('stays signed in when the language changes, but not after an ordinary reload', async ({ page }) => {
+  await openAs(page, 'manager', '/finance/expenses/new');
+  await page.getByLabel('Description').fill('Unsaved');
+  await page.getByRole('button', { name: 'manager' }).click();
+  await page.getByRole('menuitem', { name: 'Français' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Change language' }).click();
+  await expect(page.getByLabel('Date de la dépense')).toBeVisible();
+  await page.getByRole('button', { name: 'manager' }).click();
+  await page.getByRole('menuitem', { name: 'English' }).click();
+  await expect(page.getByLabel('Expense date')).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
 });

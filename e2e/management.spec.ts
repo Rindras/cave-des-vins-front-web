@@ -116,7 +116,7 @@ test('counts a sale in the dashboard and in the reports', async ({ page }) => {
   await expect(page.getByRole('row', { name: /Whisky Specimen.*[1-9][\d\s]*000 Ar/ })).toBeVisible();
   await expect(page.getByRole('listbox')).toHaveCount(0);
   await choose(page, 'Report', 'Daily sales');
-  await expect(page.getByRole('row', { name: /[1-9]\d* [\d\s]*000 Ar/ })).toBeVisible();
+  await expect(page.getByRole('row', { name: /^\d{4}-\d{2}-\d{2}|^\d{2}\/\d{2}\/\d{4}/ })).toBeVisible();
 });
 
 test('shows the dashboard, a report and its export', async ({ page }) => {

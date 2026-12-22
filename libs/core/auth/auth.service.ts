@@ -3,10 +3,18 @@ import { Router } from '@angular/router';
 import type { Credentials, TokenResponse, UserProfile } from '@cave/domain';
 import { type Observable, defer, finalize, firstValueFrom, from, of, shareReplay } from 'rxjs';
 import { AppError, toAppError } from '../network/app-error';
-import { NetworkMonitor, RefreshTokenVault } from '../platform';
+import { NetworkMonitor, RefreshTokenVault, RestartService } from '../platform';
 import { AuthApiService } from './auth-api.service';
-import { OfflineVaultService } from './offline-vault.service';
+import { OfflineVaultService, type OpenVault } from './offline-vault.service';
 import { SessionStore } from './session.store';
+
+interface KeptSession {
+  readonly user: UserProfile;
+  /** Browsers only. Mobile applications already have the token in the Keychain or Keystore. */
+  readonly browser?: { readonly refreshToken: string | null; readonly vault: OpenVault | null };
+}
+
+const KEPT_SESSION = 'session';
 
 @Injectable({ providedIn: 'root' })
 export class AuthService {
@@ -16,9 +24,14 @@ export class AuthService {
   private readonly tokenVault = inject(RefreshTokenVault);
   private readonly network = inject(NetworkMonitor);
   private readonly router = inject(Router);
+  private readonly restart = inject(RestartService);
 
   private refreshing: Observable<TokenResponse> | null = null;
   private tokens: TokenResponse | null = null;
+
+  constructor() {
+    this.restart.keep(KEPT_SESSION, () => this.keepSession());
+  }
 
   accessToken(): string | null {
     return this.tokens?.accessToken ?? null;
@@ -52,6 +65,7 @@ export class AuthService {
 
   /** Resumes the server session at startup or on reconnection. Never throws. */
   async restore(): Promise<void> {
+    await this.resume();
     if (!this.network.online()) {
       return;
     }
@@ -90,6 +104,36 @@ export class AuthService {
       await firstValueFrom(this.api.logout(), { defaultValue: undefined }).catch(() => undefined);
     }
     await this.endSession();
+  }
+
+  private async keepSession(): Promise<KeptSession | undefined> {
+    if (this.refreshing) {
+      // The token being replaced would no longer work after the restart.
+      await firstValueFrom(this.refreshing).catch(() => undefined);
+    }
+    const user = this.session.user();
+    if (!user) {
+      return undefined;
+    }
+    return this.tokenVault.persistent
+      ? { user }
+      : {
+          user,
+          browser: { refreshToken: await this.tokenVault.read(), vault: this.offlineVault.opened() },
+        };
+  }
+
+  /** Continues the session of before a restart, without the server at first. */
+  private async resume(): Promise<void> {
+    const kept = this.restart.take(KEPT_SESSION) as KeptSession | undefined;
+    if (!kept) {
+      return;
+    }
+    if (kept.browser) {
+      this.offlineVault.resume(kept.browser.vault);
+      await this.tokenVault.write(kept.browser.refreshToken);
+    }
+    this.session.start(kept.user, 'offline');
   }
 
   private async loginOffline(credentials: Credentials): Promise<void> {

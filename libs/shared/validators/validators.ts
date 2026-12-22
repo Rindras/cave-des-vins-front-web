@@ -24,6 +24,10 @@ export function errorMessage(errors: ValidationErrors | null): string {
   if (errors['server']) {
     return errors['server'] as string;
   }
+  // Before `required`: a date that cannot be read counts as empty.
+  if (errors['matDatepickerParse']) {
+    return $localize`Enter a date that exists, or choose it in the calendar.`;
+  }
   if (errors['required']) {
     return $localize`This field is required.`;
   }

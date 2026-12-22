@@ -38,7 +38,8 @@ If the backend runs in another time zone, `serverUtcOffset` must follow, or ever
 once. `POST auth/logout` revokes all the tokens of the user.
 
 The refresh token arrives in the body, not in an `HttpOnly` cookie. On the web it is kept in memory only, so **reloading
-the page asks for the password again**. The mobile application keeps it in the Keychain or Keystore. For people who
+the page asks for the password again**. The one exception is the restart that changes the language: the session is
+written to IndexedDB just before it, and erased as soon as the same tab reads it (`restart.service.ts`). The mobile application keeps it in the Keychain or Keystore. For people who
 remember the device it is also stored encrypted with a key derived from their password, so that work done offline can be
 sent on reconnection.
 

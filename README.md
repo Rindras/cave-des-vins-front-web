@@ -70,8 +70,8 @@ The application is in English and French, both included in the application, so c
 connection. It starts in the language of the device. The user can change it on the sign-in page, in the account menu
 (web) or under "More" (mobile), and the choice is remembered on the device.
 
-Changing language restarts the application, because texts are read once at startup. On the web this means signing in
-again, and the current cart is lost. Data entered in the shop, such as product and category names, is not translated.
+Changing language restarts the application, because texts are read once at startup. The session, the page and the cart
+are carried over by `RestartService`; a form being filled in is not, so the user is asked first. Data entered in the shop, such as product and category names, is not translated.
 Numbers and dates use the French format in both languages.
 
 ## Quality checks

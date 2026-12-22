@@ -30,8 +30,37 @@
           <mat-error>{{ errorMessage(control.errors) }}</mat-error>
         </mat-form-field>
       }
+      @case ('date') {
+        <mat-form-field>
+          <mat-label>{{ field.label }}</mat-label>
+          <input matInput [matDatepicker]="dates" [cdvCalendar]="dates" [formControlName]="field.key" />
+          <mat-datepicker-toggle matIconSuffix [for]="dates" />
+          <mat-datepicker #dates />
+          @if (field.hint) {
+            <mat-hint>{{ field.hint }}</mat-hint>
+          }
+          <mat-error>{{ errorMessage(control.errors) }}</mat-error>
+        </mat-form-field>
+      }
+      @case ('month') {
+        <mat-form-field>
+          <mat-label>{{ field.label }}</mat-label>
+          <input
+            matInput
+            [matDatepicker]="months"
+            [cdvMonthCalendar]="months"
+            [formControlName]="field.key"
+          />
+          <mat-datepicker-toggle matIconSuffix [for]="months" />
+          <mat-datepicker #months />
+          @if (field.hint) {
+            <mat-hint>{{ field.hint }}</mat-hint>
+          }
+          <mat-error>{{ errorMessage(control.errors) }}</mat-error>
+        </mat-form-field>
+      }
       @default {
-        <mat-form-field [floatLabel]="field.type === 'date' || field.type === 'month' ? 'always' : 'auto'">
+        <mat-form-field>
           <mat-label>{{ field.label }}</mat-label>
           <input
             matInput

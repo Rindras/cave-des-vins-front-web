@@ -1,5 +1,5 @@
 import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
-import { SessionStore } from '@cave/core';
+import { RestartService, SessionStore } from '@cave/core';
 import {
   type CartLine,
   type Money,
@@ -10,7 +10,12 @@ import {
   setQuantity,
 } from '@cave/domain';
 
-/** Current cart. It survives navigation inside the application, but not a change of user. */
+interface KeptCart {
+  readonly userId: string | undefined;
+  readonly lines: readonly CartLine[];
+}
+
+/** Current cart. It survives navigation and a change of language, but not a change of user. */
 @Injectable({ providedIn: 'root' })
 export class CartStore {
   private readonly state = signal<readonly CartLine[]>([]);
@@ -21,10 +26,19 @@ export class CartStore {
 
   constructor() {
     const session = inject(SessionStore);
-    const userId = computed(() => session.user()?.id);
+    const restart = inject(RestartService);
+    let owner = untracked(session.user)?.id;
+    const kept = restart.take('cart') as KeptCart | undefined;
+    if (kept && kept.userId === owner) {
+      this.state.set(kept.lines);
+    }
+    restart.keep('cart', (): KeptCart => ({ userId: owner, lines: this.state() }));
     effect(() => {
-      userId();
-      untracked(() => this.clear());
+      const userId = session.user()?.id;
+      if (userId !== owner) {
+        owner = userId;
+        untracked(() => this.clear());
+      }
     });
   }
 

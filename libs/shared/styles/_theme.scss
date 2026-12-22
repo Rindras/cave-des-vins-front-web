@@ -30,6 +30,12 @@ html {
       error: var(--color-danger),
     )
   );
+  @include mat.datepicker-overrides(
+    (
+      calendar-container-elevation-shadow: 0 4px 16px rgb(0 0 0 / 25%),
+      calendar-date-in-range-state-background-color: var(--color-primary-soft),
+    )
+  );
 }
 
 *,

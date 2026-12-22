@@ -41,6 +41,7 @@ export const METADATA_KEYS = {
   stockCursor: 'stock-cursor',
   lastSync: 'last-sync',
   offlineEnvelopes: 'offline-envelopes',
+  restart: 'restart',
 } as const;
 
 /** Without a limit, a server that accepts connections but never answers would block the app. */

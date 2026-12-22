@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { LocalDatabase, SessionStore } from '@cave/core';
+import { LocalDatabase, RestartService, SessionStore } from '@cave/core';
 import { OperationQueueService } from '@cave/data-access';
 import { PERMISSIONS } from '@cave/domain';
 import { CatalogueStore } from '@cave/state';
@@ -49,6 +49,21 @@ describe('sales', () => {
     ).rejects.toThrow('Disk full');
     database.failure = null;
     expect(await sales.deviceSales()).toHaveLength(1);
+  });
+
+  it('keeps the cart when the application restarts, for the same person only', async () => {
+    cart.add(aProduct());
+    const restart = TestBed.inject(RestartService);
+    vi.spyOn(restart as unknown as { reload(): void }, 'reload').mockReturnValue();
+    await restart.restart();
+    await restart.load();
+    const reopen = () => TestBed.runInInjectionContext(() => new CartStore());
+    const lines = cart.lines();
+    expect(reopen().lines()).toEqual(lines);
+    await restart.restart();
+    await restart.load();
+    TestBed.inject(SessionStore).start(aUser([PERMISSIONS.saleCreate], 'user-2'), 'offline');
+    expect(reopen().lines()).toEqual([]);
   });
 
   it('refuses an insufficient payment, an empty cart and a user without permission', async () => {

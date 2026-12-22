@@ -1,14 +1,7 @@
-import { Injectable, computed, inject } from '@angular/core';
+import { DOCUMENT, Injectable, computed, inject } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router } from '@angular/router';
-import {
-  AuthService,
-  LanguageService,
-  LoadingService,
-  NetworkMonitor,
-  RefreshTokenVault,
-  SessionStore,
-} from '@cave/core';
+import { AuthService, LanguageService, LoadingService, NetworkMonitor, SessionStore } from '@cave/core';
 import { OperationQueueService, SyncEngineService } from '@cave/data-access';
 // Not the whole library: this file is part of the first download.
 import { ConfirmService } from '@cave/shared/confirm';
@@ -27,7 +20,7 @@ export class ShellStore {
   private readonly router = inject(Router);
 
   private readonly language = inject(LanguageService);
-  private readonly staysSignedIn = inject(RefreshTokenVault).persistent;
+  private readonly document = inject(DOCUMENT);
 
   readonly user = this.session.user;
   readonly otherLanguages = this.language.languages.filter(({ code }) => code !== this.language.current);
@@ -49,15 +42,17 @@ export class ShellStore {
   readonly active = computed(() => activeItem(this.url()));
 
   async changeLanguage({ code, name }: (typeof this.otherLanguages)[number]): Promise<void> {
-    const confirmed = await this.confirm.ask({
-      title: name,
-      message: this.staysSignedIn
-        ? $localize`The application restarts in the chosen language. Finish the current sale first: its cart is not kept.`
-        : $localize`The application restarts in the chosen language and asks for your password again. Finish the current sale first: its cart is not kept.`,
-      confirmLabel: $localize`Change language`,
-    });
+    // The session, the page and the cart are kept, but not a form that is being filled in.
+    const unsaved = this.document.querySelector('form.ng-dirty') !== null;
+    const confirmed =
+      !unsaved ||
+      (await this.confirm.ask({
+        title: name,
+        message: $localize`The form you are filling in is not saved yet. Changing language erases what you typed in it.`,
+        confirmLabel: $localize`Change language`,
+      }));
     if (confirmed) {
-      this.language.change(code);
+      await this.language.change(code);
     }
   }
 

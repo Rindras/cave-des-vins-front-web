@@ -3,6 +3,7 @@ import { FormArray, FormControl, FormGroup, ReactiveFormsModule, Validators } fr
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
+import { MatDatepickerModule } from '@angular/material/datepicker';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
@@ -12,11 +13,14 @@ import { Submission, remoteData } from '@cave/crud';
 import { ResourceApiService } from '@cave/data-access';
 import { type Product, type PurchaseOrder, type Supplier, multiplyMoney, sumMoney } from '@cave/domain';
 import {
+  CALENDAR_PROVIDERS,
+  CalendarDirective,
   ErrorStateComponent,
   LoadingStateComponent,
   MoneyDisplayComponent,
   PageHeaderComponent,
   dateOrderValidator,
+  errorMessage,
   integerValidator,
 } from '@cave/shared';
 import { forkJoin, map } from 'rxjs';
@@ -39,16 +43,18 @@ const createLine = () =>
   imports: [
     ReactiveFormsModule,
     MatButtonModule,
+    MatDatepickerModule,
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
     MatSelectModule,
+    CalendarDirective,
     ErrorStateComponent,
     LoadingStateComponent,
     MoneyDisplayComponent,
     PageHeaderComponent,
   ],
-  providers: [Submission],
+  providers: [Submission, CALENDAR_PROVIDERS],
   templateUrl: './purchase-form.page.html',
   styleUrl: './purchase-form.page.scss',
 })
@@ -57,6 +63,7 @@ export class PurchaseFormPage {
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   protected readonly submission = inject(Submission);
+  protected readonly errorMessage = errorMessage;
 
   protected readonly reference = remoteData(
     () => undefined,
