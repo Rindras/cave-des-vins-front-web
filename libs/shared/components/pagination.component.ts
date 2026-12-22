@@ -1,10 +1,12 @@
 import { Component, input, output } from '@angular/core';
-import { MatPaginatorModule, type PageEvent } from '@angular/material/paginator';
+import { MatPaginatorIntl, MatPaginatorModule, type PageEvent } from '@angular/material/paginator';
 import { PAGE_SIZES } from '@cave/core';
+import { PaginatorLabels } from './paginator-labels';
 
 @Component({
   selector: 'cdv-pagination',
   imports: [MatPaginatorModule],
+  providers: [{ provide: MatPaginatorIntl, useClass: PaginatorLabels }],
   template: `
     <mat-paginator
       [length]="total()"

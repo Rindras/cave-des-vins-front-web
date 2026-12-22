@@ -1,5 +1,6 @@
 import { Component, DestroyRef, type ElementRef, effect, inject, input, viewChild } from '@angular/core';
 import type { Chart, ChartConfiguration } from 'chart.js';
+import { loadedLanguage } from '@cave/core';
 import { FormatterService, ValuePipe, type ValueFormat } from '@cave/shared';
 
 export interface ChartSeries {
@@ -141,7 +142,7 @@ export class ChartComponent {
   }
 }
 
-const COMPACT = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
+const COMPACT = new Intl.NumberFormat(loadedLanguage(), { notation: 'compact', maximumFractionDigits: 1 });
 
 function compact(value: string | number): string {
   return COMPACT.format(Number(value));

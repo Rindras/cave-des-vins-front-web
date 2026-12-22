@@ -19,6 +19,12 @@ import { moreItems } from './tabs';
           <ion-label>{{ item.label }}</ion-label>
         </ion-item>
       }
+      @for (language of shell.otherLanguages; track language.code) {
+        <ion-item [button]="true" [attr.lang]="language.code" (click)="shell.changeLanguage(language)">
+          <mat-icon slot="start" aria-hidden="true">language</mat-icon>
+          <ion-label>{{ language.name }}</ion-label>
+        </ion-item>
+      }
       <ion-item [button]="true" (click)="shell.logout()">
         <mat-icon slot="start" aria-hidden="true">logout</mat-icon>
         <ion-label i18n>Sign out</ion-label>

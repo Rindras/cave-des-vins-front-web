@@ -6,7 +6,7 @@ import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
-import { AuthService, NetworkMonitor, OfflineVaultService, toAppError } from '@cave/core';
+import { AuthService, LanguageService, NetworkMonitor, OfflineVaultService, toAppError } from '@cave/core';
 
 @Component({
   selector: 'cdv-login-page',
@@ -27,6 +27,7 @@ export class LoginPage {
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
   private readonly offlineVault = inject(OfflineVaultService);
+  protected readonly language = inject(LanguageService);
   protected readonly online = inject(NetworkMonitor).online;
 
   protected readonly form = inject(NonNullableFormBuilder).group({

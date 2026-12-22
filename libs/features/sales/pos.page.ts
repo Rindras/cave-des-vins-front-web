@@ -69,7 +69,7 @@ export class PosPage {
   protected async checkout(): Promise<void> {
     const { CheckoutDialog } = await import('./checkout.dialog');
     this.dialog
-      .open(CheckoutDialog, { width: '460px' })
+      .open(CheckoutDialog, { width: '580px' })
       .afterClosed()
       .subscribe(() => this.cartOpen.set(this.cart.count() > 0 && this.cartOpen()));
   }

@@ -21,9 +21,9 @@
     "lint": "eslint . --cache --cache-location .angular/eslintcache",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "i18n:extract": "ng extract-i18n web --output-path apps/web/src/locale",
+    "i18n:check": "node tools/i18n/check.mjs",
     "cap:sync": "npm run build:mobile && cd apps/mobile && cap sync",
-    "verify": "npm run format:check && npm run lint && npm run test:coverage && npm run build",
+    "verify": "npm run format:check && npm run lint && npm run i18n:check && npm run test:coverage && npm run build",
     "prepare": "husky"
   },
   "lint-staged": {

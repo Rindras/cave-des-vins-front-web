@@ -86,7 +86,15 @@ export default defineConfig([
   ...boundaries,
   {
     files: ['**/*.html'],
+    ignores: ['apps/*/src/index.html'],
     extends: [angular.configs.templateRecommended, angular.configs.templateAccessibility],
-    rules: { '@angular-eslint/template/prefer-control-flow': 'error' },
+    rules: {
+      '@angular-eslint/template/prefer-control-flow': 'error',
+      // Text without `i18n` would stay in English when the application is in French.
+      '@angular-eslint/template/i18n': [
+        'error',
+        { checkId: false, checkText: true, checkAttributes: false, ignoreTags: ['mat-icon'] },
+      ],
+    },
   },
 ]);

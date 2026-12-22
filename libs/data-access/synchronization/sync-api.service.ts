@@ -154,7 +154,7 @@ export class SyncApiService {
 
 /** The backend names products by number only, which means nothing to the person who has to decide. */
 function explain(error: AppError, { payload }: PendingOperation): AppError {
-  const [, id] = /(?:product id|not active): (\d+)/.exec(error.message) ?? [];
+  const [, id] = /(?:product id|not active): (\d+)/.exec(error.serverMessage) ?? [];
   const items = (payload as { readonly items: readonly { productId: string; productName: string }[] }).items;
   const name = items.find(({ productId }) => productId === id)?.productName;
   if (!name) {

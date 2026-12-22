@@ -61,14 +61,24 @@ Features never import each other; whatever they share moves down a layer.
   applies a repeated request twice, so writes are never retried automatically.
 - **The backend's format** (envelope, numeric identifiers, local date-times, field names) is converted in
   `libs/core/network/wire-format.ts` and `libs/data-access/api/adapters.ts` only. Features never see it.
-- **Text** shown to users is wrapped in `$localize` or `i18n`. `npm run i18n:extract` produces the
-  translation file.
+- **Text** shown to users is written in English in `$localize` or `i18n`, with its French translation in
+  `libs/core/localization/fr.json`. `npm run i18n:check` lists missing and unused translations.
+
+## Languages
+
+The application is in English and French, both included in the application, so changing language works without a
+connection. It starts in the language of the device. The user can change it on the sign-in page, in the account menu
+(web) or under "More" (mobile), and the choice is remembered on the device.
+
+Changing language restarts the application, because texts are read once at startup. On the web this means signing in
+again, and the current cart is lost. Data entered in the shop, such as product and category names, is not translated.
+Numbers and dates use the French format in both languages.
 
 ## Quality checks
 
 | Command          | Purpose                                                                       |
 | ---------------- | ----------------------------------------------------------------------------- |
-| `npm run verify` | Formatting, lint, unit tests with coverage, both builds                       |
+| `npm run verify` | Formatting, lint, translations, unit tests with coverage, both builds         |
 | `npm run e2e`    | Browser scenarios on the production web build (run `npm run build:web` first) |
 
 A pre-commit hook checks changed files, and [CI](.github/workflows/ci.yml) runs everything.

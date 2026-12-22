@@ -60,9 +60,9 @@ const SESSIONS: ResourceDefinition<CashSession> = {
   heading: ({ registerName }) => registerName,
   columns: [
     { key: 'registerName', label: $localize`Register` },
-    { key: 'openedAt', label: $localize`Opened`, format: 'datetime', sortable: true },
+    { key: 'openedAt', label: $localize`:Column with a date|:Opened`, format: 'datetime', sortable: true },
     { key: 'openedByName', label: $localize`Opened by` },
-    { key: 'closedAt', label: $localize`Closed`, format: 'datetime' },
+    { key: 'closedAt', label: $localize`:Column with a date|:Closed`, format: 'datetime' },
     { key: 'openingBalance', label: $localize`Opening balance`, format: 'money' },
     { key: 'closingBalance', label: $localize`Closing balance`, format: 'money' },
     { key: 'status', label: $localize`Status`, format: 'status' },
@@ -83,9 +83,9 @@ const SESSIONS: ResourceDefinition<CashSession> = {
       rows: [
         { key: 'status', label: $localize`Status`, format: 'status' },
         { key: 'openedByName', label: $localize`Opened by` },
-        { key: 'openedAt', label: $localize`Opened`, format: 'datetime' },
+        { key: 'openedAt', label: $localize`:Column with a date|:Opened`, format: 'datetime' },
         { key: 'closedByName', label: $localize`Closed by` },
-        { key: 'closedAt', label: $localize`Closed`, format: 'datetime' },
+        { key: 'closedAt', label: $localize`:Column with a date|:Closed`, format: 'datetime' },
         { key: 'openingBalance', label: $localize`Opening balance`, format: 'money' },
         { key: 'expectedBalance', label: $localize`Expected by the server`, format: 'money' },
         { key: 'closingBalance', label: $localize`Closing balance`, format: 'money' },

@@ -216,6 +216,22 @@ describe('authentication', () => {
       await write;
     });
 
+    it('words the refusals of the backend itself, since it writes in English only', async () => {
+      const refused = expect(
+        firstValueFrom(TestBed.inject(HttpClient).post('/api/v1/x', {})),
+      ).rejects.toMatchObject({
+        message: 'This SKU is already used.',
+        serverMessage: 'SKU already in use: 1',
+      });
+      const request = http.expectOne('/api/v1/x');
+      expect(request.request.headers.get('Accept-Language')).toBe('en');
+      request.flush(
+        { success: false, error: { code: 'SKU_TAKEN', message: 'SKU already in use: 1' } },
+        { status: 409, statusText: 'Conflict' },
+      );
+      await refused;
+    });
+
     it('distinguishes a missing permission from an expired session', async () => {
       await login();
       const refused = expect(get()).rejects.toMatchObject({ kind: 'authorization' });

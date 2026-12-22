@@ -26,6 +26,9 @@ If the backend runs in another time zone, `serverUtcOffset` must follow, or ever
 - **Updates** ignore `null` and absent fields. The frontend sends the changed fields only.
 - **Missing or expired token**: status 403 with an empty body. A refused permission is 403 with a body.
 - **Unknown path**: status 500.
+- **Error messages** are in English only. The frontend words known error codes itself, in the user's language
+  (`libs/core/network/server-messages.ts`), and shows the backend's message for the others. It sends `Accept-Language`,
+  which the backend can use later.
 - **Writes are not idempotent**, except sales. The frontend never repeats one by itself, and says so when an answer is
   lost.
 

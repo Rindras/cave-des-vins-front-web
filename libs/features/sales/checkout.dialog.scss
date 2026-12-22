@@ -1,3 +1,8 @@
+// Material sets `display: block` on the dialog content, which would cancel the spacing of `.stack`.
+mat-dialog-content.stack {
+  display: grid;
+}
+
 .total {
   margin: 0;
   font-size: 2rem;

@@ -38,6 +38,8 @@ export interface FieldDef {
     readonly label: string;
     /** Property sent to the backend; the identifier by default. */
     readonly value?: string;
+    /** The label is a backend code to put into words. */
+    readonly code?: boolean;
   };
   readonly defaultValue?: unknown;
   readonly createOnly?: boolean;

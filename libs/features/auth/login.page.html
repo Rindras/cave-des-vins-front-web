@@ -2,6 +2,7 @@
   <form class="card stack" [formGroup]="form" (ngSubmit)="submit()">
     <header>
       <mat-icon aria-hidden="true">wine_bar</mat-icon>
+      <!-- eslint-disable-next-line @angular-eslint/template/i18n -->
       <h1>La Cave des Vins</h1>
     </header>
 
@@ -53,5 +54,20 @@
     }
 
     <button matButton="filled" type="submit" [disabled]="busy()" i18n>Sign in</button>
+
+    <div class="languages" role="group" aria-label="Language" i18n-aria-label>
+      @for (option of language.languages; track option.code) {
+        <button
+          matButton
+          type="button"
+          [attr.lang]="option.code"
+          [attr.aria-pressed]="option.code === language.current"
+          [disabled]="option.code === language.current"
+          (click)="language.change(option.code)"
+        >
+          {{ option.name }}
+        </button>
+      }
+    </div>
   </form>
 </main>

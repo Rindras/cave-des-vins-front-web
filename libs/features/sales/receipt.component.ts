@@ -8,6 +8,7 @@ import { MoneyDisplayComponent, ValuePipe } from '@cave/shared';
   host: { class: 'print-area' },
   template: `
     @let data = sale();
+    <!-- eslint-disable-next-line @angular-eslint/template/i18n -->
     <h2>La Cave des Vins</h2>
     <p>
       {{ data.saleNumber }}<br />

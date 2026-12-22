@@ -1,6 +1,7 @@
 {
   "extends": "../../tsconfig.json",
   "compilerOptions": { "outDir": "../../out-tsc/mobile", "types": ["@angular/localize"] },
+  "files": ["../../libs/core/localization/startup.ts"],
   "include": ["src/**/*.ts"],
   "exclude": ["src/**/*.spec.ts"]
 }

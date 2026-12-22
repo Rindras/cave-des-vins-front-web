@@ -1,7 +1,14 @@
 import { Injectable, computed, inject } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router } from '@angular/router';
-import { AuthService, LoadingService, NetworkMonitor, SessionStore } from '@cave/core';
+import {
+  AuthService,
+  LanguageService,
+  LoadingService,
+  NetworkMonitor,
+  RefreshTokenVault,
+  SessionStore,
+} from '@cave/core';
 import { OperationQueueService, SyncEngineService } from '@cave/data-access';
 // Not the whole library: this file is part of the first download.
 import { ConfirmService } from '@cave/shared/confirm';
@@ -19,7 +26,11 @@ export class ShellStore {
   private readonly queue = inject(OperationQueueService);
   private readonly router = inject(Router);
 
+  private readonly language = inject(LanguageService);
+  private readonly staysSignedIn = inject(RefreshTokenVault).persistent;
+
   readonly user = this.session.user;
+  readonly otherLanguages = this.language.languages.filter(({ code }) => code !== this.language.current);
   readonly online = inject(NetworkMonitor).online;
   readonly loading = inject(LoadingService).loading;
   readonly notifications = inject(NotificationStore);
@@ -36,6 +47,19 @@ export class ShellStore {
     { initialValue: this.router.url },
   );
   readonly active = computed(() => activeItem(this.url()));
+
+  async changeLanguage({ code, name }: (typeof this.otherLanguages)[number]): Promise<void> {
+    const confirmed = await this.confirm.ask({
+      title: name,
+      message: this.staysSignedIn
+        ? $localize`The application restarts in the chosen language. Finish the current sale first: its cart is not kept.`
+        : $localize`The application restarts in the chosen language and asks for your password again. Finish the current sale first: its cart is not kept.`,
+      confirmLabel: $localize`Change language`,
+    });
+    if (confirmed) {
+      this.language.change(code);
+    }
+  }
 
   async logout(): Promise<void> {
     if (this.pendingCount() > 0) {

@@ -8,7 +8,9 @@ import type { NavigationItem } from '@cave/shell';
   imports: [RouterLink, MatIconModule],
   template: `
     <a class="brand" routerLink="/dashboard">
-      <mat-icon aria-hidden="true">wine_bar</mat-icon> La Cave des Vins
+      <mat-icon aria-hidden="true">wine_bar</mat-icon>
+      <!-- eslint-disable-next-line @angular-eslint/template/i18n -->
+      La Cave des Vins
     </a>
     <nav aria-label="Main menu" i18n-aria-label>
       @for (item of items(); track item.path) {

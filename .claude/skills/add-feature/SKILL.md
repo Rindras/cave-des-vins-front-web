@@ -61,7 +61,10 @@ formats in `libs/shared/utilities/formatter.service.ts`. Read those before inven
   applies a repeated request twice, so never retry one automatically.
 - A field `permission` only hides: the backend sends the value anyway. Copy the permission of the purchase price in
   `products.routes.ts` for costs and margins.
-- User-visible text uses `$localize` in TypeScript and `i18n` in templates.
+- User-visible text is English, in `$localize` in TypeScript and `i18n` in templates. Run `npm run i18n:check`: it prints
+  the identifier of each text without a translation. Add the French to `libs/core/localization/fr.json`, and keep the
+  `{$...}` placeholders. Changing an English text changes its identifier.
+- Show backend error codes through `libs/core/network/server-messages.ts`: the backend's own messages are in English only.
 - Components are standalone and rely on signals (the app has no zone.js): state changed outside a signal does
   not refresh the screen. Do not subscribe manually when `remoteData` or `toSignal` will do.
 - Selectors start with `cdv-`.

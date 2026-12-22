@@ -1,4 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
+import { SERVER_MESSAGES } from './server-messages';
 
 export type AppErrorKind =
   | 'validation'
@@ -16,6 +17,8 @@ export class AppError extends Error {
     message: string,
     readonly code?: string,
     readonly fieldErrors: Readonly<Record<string, string>> = {},
+    /** What the backend wrote, in English: for details, never for display. */
+    readonly serverMessage = '',
   ) {
     super(message);
     this.name = 'AppError';
@@ -91,12 +94,16 @@ export function toAppError(error: unknown): AppError {
   const kind = kindOf(error.status, error.error);
   const body = (error.error as ApiErrorBody | null)?.error;
   // Server failures can leak technical details, so only expected rejections show the API message.
-  const message = kind === 'server' || kind === 'network' ? undefined : body?.message;
+  const message =
+    kind === 'server' || kind === 'network'
+      ? undefined
+      : (SERVER_MESSAGES[body?.code ?? ''] ?? body?.message);
   const invalid = body?.code === VALIDATION_CODE;
   return new AppError(
     kind,
     (invalid ? undefined : message) ?? DEFAULT_MESSAGES[kind],
     body?.code,
     invalid && typeof body.details === 'object' ? { ...body.details } : {},
+    body?.message,
   );
 }

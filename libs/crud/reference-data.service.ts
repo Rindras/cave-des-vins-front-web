@@ -1,7 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { ResourceApiService } from '@cave/data-access';
 import type { Identifiable } from '@cave/domain';
-import type { FieldDef, Option } from '@cave/shared';
+import { type FieldDef, type Option, codeLabel } from '@cave/shared';
 import { firstValueFrom } from 'rxjs';
 
 @Injectable({ providedIn: 'root' })
@@ -22,10 +22,14 @@ export class ReferenceDataService {
     path,
     label,
     value = 'id',
+    code = false,
   }: NonNullable<FieldDef['optionsFrom']>): Promise<readonly Option[]> {
     const rows = await firstValueFrom(this.api.all<Identifiable & Record<string, unknown>>(path));
     return rows
       .filter(({ active }) => active !== false)
-      .map((row) => ({ value: String(row[value]), label: String(row[label]) }));
+      .map((row) => {
+        const text = String(row[label]);
+        return { value: String(row[value]), label: code ? codeLabel(text) : text };
+      });
   }
 }

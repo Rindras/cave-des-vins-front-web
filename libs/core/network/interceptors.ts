@@ -11,6 +11,7 @@ import { catchError, finalize, map, retry, switchMap, throwError, timer } from '
 import { AuthService } from '../auth/auth.service';
 import { APP_CONFIG, HEADERS, REQUEST_TIMEOUT_MS } from '../configuration';
 import { isSessionRefusal, toAppError } from './app-error';
+import { LanguageService } from '../localization';
 import { LoadingService } from './loading.service';
 import { fromServer, toServer } from './wire-format';
 
@@ -28,6 +29,10 @@ const RETRY_DELAY_MS = 400;
 
 export const correlationInterceptor: HttpInterceptorFn = (request, next) =>
   next(request.clone({ setHeaders: { [HEADERS.correlationId]: crypto.randomUUID() } }));
+
+/** The backend words the errors of each form field in this language. */
+export const languageInterceptor: HttpInterceptorFn = (request, next) =>
+  next(request.clone({ setHeaders: { 'Accept-Language': inject(LanguageService).current } }));
 
 export const timeoutInterceptor: HttpInterceptorFn = (request, next) =>
   next(request.timeout ? request : request.clone({ timeout: REQUEST_TIMEOUT_MS }));
@@ -99,6 +104,7 @@ export const API_INTERCEPTORS: HttpInterceptorFn[] = [
   loadingInterceptor,
   errorInterceptor,
   correlationInterceptor,
+  languageInterceptor,
   timeoutInterceptor,
   wireFormatInterceptor,
   authInterceptor,

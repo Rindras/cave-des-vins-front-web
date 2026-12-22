@@ -62,6 +62,11 @@
     <small class="muted">{{ shell.user()?.email }}</small>
     <small class="muted">{{ shell.user()?.roles | cdvValue: 'list' }}</small>
   </div>
+  @for (language of shell.otherLanguages; track language.code) {
+    <button mat-menu-item type="button" [attr.lang]="language.code" (click)="shell.changeLanguage(language)">
+      <mat-icon>language</mat-icon><span>{{ language.name }}</span>
+    </button>
+  }
   <button mat-menu-item type="button" (click)="shell.logout()">
     <mat-icon>logout</mat-icon><span i18n>Sign out</span>
   </button>

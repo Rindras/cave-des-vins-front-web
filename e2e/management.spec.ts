@@ -13,7 +13,7 @@ test('creates and edits a product', async ({ page }) => {
   await page.getByLabel('Purchase price').fill('1000');
   await page.getByLabel('Selling price').fill('2500');
   await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByText('SKU already in use: SKU-001')).toBeVisible();
+  await expect(page.getByText('This SKU is already used.')).toBeVisible();
   await page.getByLabel('SKU').fill(sku);
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByRole('heading', { name: 'Test wine' })).toBeVisible();

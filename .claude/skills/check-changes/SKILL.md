@@ -19,7 +19,8 @@ npx playwright test e2e/offline.spec.ts -g "sells offline"                  # on
 
 ## Before finishing
 
-1. At the same time: `npm run format:check`, `npm run lint`, `npm run test:coverage`.
+1. At the same time: `npm run format:check`, `npm run lint`, `npm run i18n:check`,
+   `npm run test:coverage`.
 2. `npm run build:web`, then `npm run build:mobile`. **Never run two builds at once**: it has exhausted this
    computer's memory. Build mobile too when `libs/` changed; its templates have no other check.
 3. `npm run e2e`, after `build:web`. It tests `dist/web`, so without a fresh build it tests old code.
@@ -35,6 +36,7 @@ database, so a second run on the same data fails.
 | Symptom                                     | Cause and fix                                                                                                                       |
 | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | `libs/x may only import ...`                | Wrong layer. Move the shared code down; do not edit `LAYERS` or disable the rule.                                                   |
+| `i18n:check` reports a text                 | Translate it in `libs/core/localization/fr.json`, or remove the entry when it is unused.                                            |
 | Coverage below the threshold                | Add tests for the new behaviour. Do not lower `coverageThresholds` in `angular.json`.                                               |
 | Initial bundle over budget                  | Something heavy is loaded at startup. Use `import()`; in `libs/shell`, import the confirmation service from `@cave/shared/confirm`. |
 | Lint: file not found by the project service | A new file outside `apps/` and `libs/` must be in `tsconfig.tools.json`.                                                            |

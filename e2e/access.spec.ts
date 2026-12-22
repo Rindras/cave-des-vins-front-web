@@ -35,7 +35,7 @@ test('creates an account that can sign in with its role only', async ({ page }) 
   await openAs(page, 'admin', '/users/new');
   await page.getByLabel('Username').fill(username);
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
-  await choose(page, 'Roles', 'CASHIER');
+  await choose(page, 'Roles', 'Cashier');
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByRole('heading', { name: username })).toBeVisible();

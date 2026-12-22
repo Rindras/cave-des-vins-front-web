@@ -27,7 +27,7 @@ const LABELS: Readonly<Record<string, string>> = {
   'business.timezone': $localize`Time zone`,
   'business.currency': $localize`Currency`,
   'stock.allow_negative': $localize`Allow negative stock`,
-  'payroll.reinvestment_pct': $localize`Default reinvestment`,
+  'payroll.reinvestment_pct': $localize`Default reinvestment (%)`,
 };
 
 @Component({
@@ -72,7 +72,8 @@ export class SettingsPage {
       label: LABELS[settingKey] ?? settingKey,
       type: 'text',
       required: true,
-      hint: description ?? undefined,
+      // The backend describes its settings in English only.
+      hint: LABELS[settingKey] ? undefined : (description ?? undefined),
     })),
   );
   protected readonly form = computed(() => {

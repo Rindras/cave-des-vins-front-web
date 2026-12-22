@@ -23,6 +23,7 @@ sales waiting to be sent could reach the real shop.
 | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | Mobile layout              | `npm run start:mobile -- --proxy-config apps/web/proxy.demo.conf.json`, port 4300. It is the Ionic layout in a browser, not a device test.    |
 | Offline mode, installation | The service worker needs a production build: `npm run build:web`, then `node tools/mock-api/server.mjs --port 4401 --static dist/web/browser` |
+| French or English          | It follows the browser: use `locale: 'fr-FR'` or `'en-US'` in a Playwright context, or the language buttons on the sign-in page.              |
 | The real backend           | `npm start` uses Spring Boot on port 9090 (`apps/web/proxy.conf.json`), app on port 4200. Do not test writes on it.                           |
 
 If port 8090 or 4201 is already in use, find out what is using it before doing anything. It may be the user's backend.

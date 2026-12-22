@@ -8,7 +8,7 @@ const ROLES: FieldDef = {
   label: $localize`Roles`,
   type: 'multiselect',
   required: true,
-  optionsFrom: { path: API_PATHS.roles, label: 'name', value: 'name' },
+  optionsFrom: { path: API_PATHS.roles, label: 'name', value: 'name', code: true },
 };
 
 const USERS: ResourceDefinition<UserAccount> = {
