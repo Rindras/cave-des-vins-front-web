@@ -1,0 +1,43 @@
+.stat-grid {
+  margin-bottom: var(--spacing-md);
+}
+
+cdk-virtual-scroll-viewport {
+  height: max(320px, 55dvh);
+}
+
+.line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 72px 88px 72px;
+  gap: var(--spacing-sm);
+  align-items: center;
+  height: 64px;
+  border-bottom: 1px solid var(--color-border);
+
+  input {
+    height: var(--touch-target);
+    font: inherit;
+    text-align: center;
+    border: 1px solid var(--color-border);
+    border-radius: 6px;
+  }
+}
+
+.head {
+  height: 40px;
+  font-size: 0.8rem;
+}
+
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+
+  small {
+    display: block;
+  }
+}
+
+.shortage,
+.error {
+  color: var(--color-danger);
+}

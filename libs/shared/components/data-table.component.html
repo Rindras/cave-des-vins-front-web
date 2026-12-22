@@ -1,0 +1,60 @@
+<table>
+  <caption class="visually-hidden">
+    {{
+      caption()
+    }}
+  </caption>
+  <thead>
+    <tr>
+      @for (column of visibleColumns(); track column.key) {
+        <th scope="col" [class.numeric]="isNumeric(column)" [attr.aria-sort]="ariaSort(column)">
+          @if (column.sortable) {
+            <button type="button" (click)="toggleSort(column)">
+              {{ column.label }}
+              <mat-icon aria-hidden="true">{{
+                ariaSort(column) === 'descending'
+                  ? 'arrow_downward'
+                  : ariaSort(column)
+                    ? 'arrow_upward'
+                    : 'unfold_more'
+              }}</mat-icon>
+            </button>
+          } @else {
+            {{ column.label }}
+          }
+        </th>
+      }
+    </tr>
+  </thead>
+  <tbody>
+    @for (row of rows(); track row.id) {
+      <tr
+        [class.clickable]="clickable()"
+        [attr.tabindex]="clickable() ? 0 : null"
+        (click)="open(row)"
+        (keydown.enter)="open(row)"
+      >
+        @for (column of visibleColumns(); track column.key) {
+          @let value = valueOf(column, row);
+          <td [class.numeric]="isNumeric(column)" [attr.data-label]="column.label">
+            @switch (column.format) {
+              @case ('status') {
+                <cdv-status-badge [status]="value" />
+              }
+              @case ('image') {
+                @if (value) {
+                  <img [src]="value" alt="" width="40" height="40" loading="lazy" />
+                } @else {
+                  <mat-icon class="muted" aria-hidden="true">wine_bar</mat-icon>
+                }
+              }
+              @default {
+                {{ value | cdvValue: column.format }}
+              }
+            }
+          </td>
+        }
+      </tr>
+    }
+  </tbody>
+</table>

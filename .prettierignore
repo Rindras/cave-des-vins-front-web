@@ -1,0 +1,11 @@
+dist
+coverage
+.angular
+node_modules
+package-lock.json
+spec-front-web.md
+apps/mobile/android
+apps/mobile/ios
+playwright-report
+test-results
+*.xlf

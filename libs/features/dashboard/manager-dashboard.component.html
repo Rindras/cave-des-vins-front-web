@@ -1,0 +1,32 @@
+<div class="stack">
+  <cdv-date-range-picker [(range)]="range" />
+  @if (summary.error(); as message) {
+    <cdv-error-state [message]="message" (retry)="summary.reload()" />
+  } @else if (summary.value()) {
+    @for (group of groups(); track group.title) {
+      <h2>{{ group.title }}</h2>
+      <div class="stat-grid">
+        @for (item of group.indicators; track item.label) {
+          <cdv-stat-card [label]="item.label" [value]="item.value" [format]="item.format" />
+        }
+      </div>
+    }
+    @defer (on viewport) {
+      <div class="charts">
+        @for (chart of charts(); track chart.heading) {
+          <cdv-chart
+            [heading]="chart.heading"
+            [type]="chart.type"
+            [labels]="chart.labels"
+            [series]="chart.series"
+            [format]="chart.format"
+          />
+        }
+      </div>
+    } @placeholder {
+      <cdv-loading-state />
+    }
+  } @else {
+    <cdv-loading-state />
+  }
+</div>

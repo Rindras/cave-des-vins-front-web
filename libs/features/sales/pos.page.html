@@ -1,0 +1,62 @@
+<h1 class="visually-hidden" i18n>Point of sale</h1>
+
+<section class="catalogue card" [class.hidden-on-phone]="cartOpen()">
+  <div class="row">
+    <cdv-search-input
+      placeholder="Name, SKU or barcode"
+      i18n-placeholder
+      (search)="term.set($event)"
+      (submitted)="addByCode($event)"
+    />
+    <cdv-barcode-scanner (scanned)="addByCode($event)" />
+  </div>
+  <mat-chip-listbox
+    [value]="categoryId()"
+    (change)="categoryId.set($event.value ?? null)"
+    aria-label="Categories"
+    i18n-aria-label
+  >
+    @for (category of catalogue.categories(); track category.id) {
+      <mat-chip-option [value]="category.id">{{ category.name }}</mat-chip-option>
+    }
+  </mat-chip-listbox>
+
+  @if (products().length > 0) {
+    <cdk-virtual-scroll-viewport itemSize="68">
+      <button
+        *cdkVirtualFor="let product of products(); trackBy: trackById"
+        class="product"
+        type="button"
+        (click)="add(product)"
+      >
+        @if (product.imageUrl) {
+          <img [src]="product.imageUrl" alt="" width="44" height="44" loading="lazy" />
+        } @else {
+          <mat-icon class="muted" aria-hidden="true">wine_bar</mat-icon>
+        }
+        <span class="name">
+          {{ product.name }}
+          <small class="muted" [class.low]="product.availableStock <= product.minimumStock">
+            {{ product.availableStock }} <ng-container i18n>in stock</ng-container>
+          </small>
+        </span>
+        <strong><cdv-money [amount]="product.sellingPrice" /></strong>
+        <mat-icon aria-hidden="true">add_shopping_cart</mat-icon>
+      </button>
+    </cdk-virtual-scroll-viewport>
+  } @else if (catalogue.loaded()) {
+    <cdv-empty-state message="No product found." i18n-message />
+  }
+</section>
+
+<cdv-cart class="card" [class.hidden-on-phone]="!cartOpen()" (checkout)="checkout()" />
+
+<button class="cart-toggle" matButton="tonal" type="button" (click)="cartOpen.set(!cartOpen())">
+  <mat-icon>{{ cartOpen() ? 'arrow_back' : 'shopping_cart' }}</mat-icon>
+  @if (cartOpen()) {
+    <ng-container i18n>Back to products</ng-container>
+  } @else {
+    <ng-container i18n>Cart</ng-container> ({{ cart.count() }}) ·
+    <cdv-money [amount]="cart.total()" />
+  }
+</button>

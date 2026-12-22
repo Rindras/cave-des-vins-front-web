@@ -1,0 +1,67 @@
+<cdv-page-header heading="Reports" i18n-heading>
+  @for (format of formats; track format) {
+    <button
+      matButton="outlined"
+      type="button"
+      [disabled]="exporting() || !report.value()"
+      (click)="export(format)"
+    >
+      <mat-icon>download</mat-icon>{{ format.toUpperCase() }}
+    </button>
+  }
+</cdv-page-header>
+
+<div class="stack">
+  <div class="row">
+    <mat-form-field subscriptSizing="dynamic">
+      <mat-label i18n>Report</mat-label>
+      <mat-select [value]="reportId()" (selectionChange)="reportId.set($event.value)">
+        @for (group of groups(); track group.label) {
+          <mat-optgroup [label]="group.label">
+            @for (item of group.reports; track item.id) {
+              <mat-option [value]="item.id">{{ item.label }}</mat-option>
+            }
+          </mat-optgroup>
+        }
+      </mat-select>
+    </mat-form-field>
+    <cdv-date-range-picker [(range)]="range" />
+  </div>
+
+  <section class="card">
+    @if (report.error(); as message) {
+      <cdv-error-state [message]="message" (retry)="report.reload()" />
+    } @else if (report.value(); as data) {
+      @if (data.rows.length > 0) {
+        <div class="table-scroll">
+          <table class="plain-table">
+            <thead>
+              <tr>
+                @for (column of data.columns; track column.key) {
+                  <th scope="col" [class.numeric]="column.format === 'money' || column.format === 'number'">
+                    {{ column.label }}
+                  </th>
+                }
+              </tr>
+            </thead>
+            <tbody>
+              @for (row of data.rows; track $index) {
+                <tr>
+                  @for (column of data.columns; track column.key) {
+                    <td [class.numeric]="column.format === 'money' || column.format === 'number'">
+                      {{ row[column.key] | cdvValue: column.format }}
+                    </td>
+                  }
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      } @else {
+        <cdv-empty-state message="No data for this period." i18n-message />
+      }
+    } @else {
+      <cdv-loading-state />
+    }
+  </section>
+</div>

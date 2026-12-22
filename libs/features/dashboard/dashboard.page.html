@@ -1,0 +1,61 @@
+<cdv-page-header [heading]="greeting()">
+  <a *cdvCan="permissions.saleCreate" matButton="filled" routerLink="/sales/pos">
+    <mat-icon>point_of_sale</mat-icon><ng-container i18n>Start a sale</ng-container>
+  </a>
+</cdv-page-header>
+
+<div class="stack">
+  @if (showIndicators()) {
+    <cdv-manager-dashboard />
+  }
+
+  <div class="columns">
+    <section class="card">
+      <div class="row">
+        <h2 i18n>Recent sales on this device</h2>
+        <span class="spacer"></span>
+        <a matButton routerLink="/sales/device" i18n>See all</a>
+      </div>
+      <ul>
+        @for (sale of recentSales.value(); track sale.id) {
+          <li class="row">
+            <span>{{ sale.createdAt | cdvValue: 'datetime' }}</span>
+            <span class="spacer"></span>
+            <strong>{{ sale.total | cdvValue: 'money' }}</strong>
+            <cdv-status-badge [status]="sale.syncStatus" />
+          </li>
+        } @empty {
+          <cdv-empty-state message="No sale yet." i18n-message icon="receipt_long" />
+        }
+      </ul>
+    </section>
+
+    <section *cdvCan="permissions.stockView" class="card">
+      <h2 i18n>Stock alerts</h2>
+      <ul>
+        @for (product of alerts(); track product.id) {
+          <li class="row">
+            <span>{{ product.name }}</span>
+            <span class="spacer"></span>
+            <strong>{{ product.availableStock }}</strong>
+            <cdv-status-badge [status]="product.status" />
+          </li>
+        } @empty {
+          <cdv-empty-state message="No stock alert." i18n-message icon="inventory_2" />
+        }
+      </ul>
+    </section>
+
+    <section class="stack">
+      <cdv-stat-card
+        label="Products available for sale"
+        i18n-label
+        format="number"
+        [value]="availableProducts()"
+      />
+      <a class="card" routerLink="/sync">
+        <cdv-sync-status [state]="engine.state()" [pending]="queue.waitingCount()" />
+      </a>
+    </section>
+  </div>
+</div>

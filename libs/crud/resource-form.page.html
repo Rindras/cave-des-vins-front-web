@@ -1,0 +1,19 @@
+<cdv-page-header [heading]="heading()" backLink=".." />
+
+@if (error(); as message) {
+  <cdv-error-state [message]="message" (retry)="load()" />
+} @else if (form(); as group) {
+  <form class="card stack" [formGroup]="group" (ngSubmit)="save(group)">
+    <cdv-form-fields [fields]="fields()" [form]="group" [options]="options()" [currency]="currency" />
+    @if (formError(group); as message) {
+      <p role="alert" style="color: var(--color-danger)">{{ message }}</p>
+    }
+    <div class="row">
+      <span class="spacer"></span>
+      <a matButton routerLink=".." i18n>Cancel</a>
+      <button matButton="filled" type="submit" [disabled]="submission.busy()" i18n>Save</button>
+    </div>
+  </form>
+} @else {
+  <cdv-loading-state />
+}

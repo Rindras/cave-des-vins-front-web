@@ -1,0 +1,9 @@
+@use '../../../libs/shared/styles/theme';
+
+:root {
+  --ion-color-primary: var(--color-primary);
+  --ion-color-primary-contrast: var(--color-on-primary);
+  --ion-background-color: var(--color-surface);
+  --ion-text-color: var(--color-text);
+  --ion-tab-bar-color-selected: var(--color-primary);
+}

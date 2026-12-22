@@ -1,0 +1,56 @@
+@let resource = definition();
+<cdv-page-header [heading]="resource.title">
+  @if (createRoute(); as link) {
+    <a matButton="filled" [routerLink]="link"><mat-icon>add</mat-icon>{{ createLabel() }}</a>
+  }
+</cdv-page-header>
+
+<section class="card stack">
+  <div class="row">
+    @if (resource.searchable) {
+      <cdv-search-input [value]="search() ?? ''" (search)="store.setSearch($event)" />
+    }
+    @if (resource.filters) {
+      <button
+        matButton
+        type="button"
+        [attr.aria-expanded]="filtersOpen()"
+        (click)="filtersOpen.set(!filtersOpen())"
+      >
+        <mat-icon>filter_list</mat-icon><ng-container i18n>Filters</ng-container>
+      </button>
+    }
+  </div>
+  @if (resource.filters && filtersOpen()) {
+    <cdv-filter-panel
+      [fields]="resource.filters"
+      [options]="options()"
+      (filtersChange)="applyFilters($event)"
+    />
+  }
+
+  @if (store.loading()) {
+    <mat-progress-bar mode="indeterminate" aria-label="Loading" i18n-aria-label />
+  }
+  @if (store.error(); as message) {
+    <cdv-error-state [message]="message" (retry)="store.reload()" />
+  } @else if (store.rows().length > 0) {
+    <cdv-data-table
+      [caption]="resource.title"
+      [columns]="resource.columns"
+      [rows]="store.rows()"
+      [sort]="store.sort()"
+      [clickable]="clickable()"
+      (sortChange)="store.setSort($event)"
+      (rowClick)="open($event)"
+    />
+    <cdv-pagination
+      [total]="store.total()"
+      [page]="store.page()"
+      [size]="store.size()"
+      (changed)="store.setPage($event.pageIndex, $event.pageSize)"
+    />
+  } @else if (!store.loading()) {
+    <cdv-empty-state />
+  }
+</section>

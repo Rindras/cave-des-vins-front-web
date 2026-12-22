@@ -1,0 +1,68 @@
+@if (showMenu()) {
+  <button matIconButton type="button" (click)="menuToggled.emit()" aria-label="Open menu" i18n-aria-label>
+    <mat-icon>menu</mat-icon>
+  </button>
+}
+<span class="title">{{ shell.active()?.label }}</span>
+<span class="spacer"></span>
+<cdv-search-input
+  *cdvCan="permissions.productView"
+  class="search"
+  placeholder="Find a product"
+  i18n-placeholder
+  (submitted)="search($event)"
+/>
+
+<span class="network" [class.offline]="!shell.online()">
+  <mat-icon aria-hidden="true">{{ shell.online() ? 'wifi' : 'wifi_off' }}</mat-icon>
+  <span class="visually-hidden">
+    @if (shell.online()) {
+      <ng-container i18n>Connected</ng-container>
+    } @else {
+      <ng-container i18n>No connection</ng-container>
+    }
+  </span>
+</span>
+<a class="sync" routerLink="/sync">
+  <cdv-sync-status [state]="shell.syncState()" [pending]="shell.pendingCount()" />
+</a>
+
+<button
+  matIconButton
+  type="button"
+  [matMenuTriggerFor]="notifications"
+  (menuClosed)="shell.notifications.markAllRead()"
+  aria-label="Notifications"
+  i18n-aria-label
+>
+  <mat-icon
+    [matBadge]="shell.notifications.unreadCount()"
+    [matBadgeHidden]="shell.notifications.unreadCount() === 0"
+    aria-hidden="false"
+    >notifications</mat-icon
+  >
+</button>
+<mat-menu #notifications>
+  @for (item of shell.notifications.notifications(); track item.id) {
+    <div class="notification" [class]="item.severity">
+      {{ item.message }}
+      <small class="muted">{{ item.createdAt | cdvValue: 'datetime' }}</small>
+    </div>
+  } @empty {
+    <div class="notification" i18n>No notification.</div>
+  }
+</mat-menu>
+
+<button matButton type="button" class="user" [matMenuTriggerFor]="account">
+  <mat-icon>account_circle</mat-icon>{{ shell.user()?.fullName }}
+</button>
+<mat-menu #account>
+  <div class="notification">
+    <strong>{{ shell.user()?.fullName }}</strong>
+    <small class="muted">{{ shell.user()?.email }}</small>
+    <small class="muted">{{ shell.user()?.roles | cdvValue: 'list' }}</small>
+  </div>
+  <button mat-menu-item type="button" (click)="shell.logout()">
+    <mat-icon>logout</mat-icon><span i18n>Sign out</span>
+  </button>
+</mat-menu>

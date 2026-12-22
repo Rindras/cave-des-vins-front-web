@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">La Cave des Vins</string>
+    <string name="title_activity_main">La Cave des Vins</string>
+    <string name="package_name">com.cavedesvins.app</string>
+    <string name="custom_url_scheme">com.cavedesvins.app</string>
+</resources>

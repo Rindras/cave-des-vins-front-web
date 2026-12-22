@@ -1,0 +1,13 @@
+{
+  "appId": "com.cavedesvins.app",
+  "appName": "La Cave des Vins",
+  "webDir": "../../dist/mobile/browser",
+  "plugins": {
+    "SplashScreen": { "launchAutoHide": false, "backgroundColor": "#722F37" },
+    "CapacitorSQLite": {
+      "iosDatabaseLocation": "Library/CapacitorDatabase",
+      "iosIsEncryption": true,
+      "androidIsEncryption": true
+    }
+  }
+}

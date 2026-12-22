@@ -1,0 +1,22 @@
+dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
+  gap: var(--spacing-md);
+  margin: var(--spacing-md) 0 0;
+}
+
+dt {
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
+}
+
+dd {
+  margin: 2px 0 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+img {
+  max-width: 180px;
+  border-radius: var(--radius);
+}

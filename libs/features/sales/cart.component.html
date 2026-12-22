@@ -1,0 +1,84 @@
+<div class="row">
+  <h2 i18n>Cart</h2>
+  <span class="spacer"></span>
+  @if (cart.count() > 0) {
+    <button matButton type="button" (click)="cart.clear()" i18n>Clear cart</button>
+  }
+</div>
+
+<ul>
+  @for (line of cart.lines(); track line.productId) {
+    <li>
+      <div class="row">
+        <strong>{{ line.productName }}</strong>
+        <span class="spacer"></span>
+        <button
+          matIconButton
+          type="button"
+          (click)="cart.setQuantity(line.productId, 0)"
+          aria-label="Remove product"
+          i18n-aria-label
+        >
+          <mat-icon>delete</mat-icon>
+        </button>
+      </div>
+      <div class="row">
+        <button
+          matIconButton
+          type="button"
+          (click)="cart.setQuantity(line.productId, line.quantity - 1)"
+          aria-label="Decrease quantity"
+          i18n-aria-label
+        >
+          <mat-icon>remove</mat-icon>
+        </button>
+        <input
+          #quantity
+          type="number"
+          min="1"
+          inputmode="numeric"
+          [value]="line.quantity"
+          (change)="setQuantity(line.productId, quantity)"
+          aria-label="Quantity"
+          i18n-aria-label
+        />
+        <button
+          matIconButton
+          type="button"
+          (click)="cart.setQuantity(line.productId, line.quantity + 1)"
+          aria-label="Increase quantity"
+          i18n-aria-label
+        >
+          <mat-icon>add</mat-icon>
+        </button>
+        <span class="muted">× <cdv-money [amount]="line.unitPrice" /></span>
+        <span class="spacer"></span>
+        <cdv-money [amount]="subtotal(line)" />
+      </div>
+      <label class="row muted">
+        <ng-container i18n>Discount</ng-container>
+        <input
+          #discount
+          class="discount"
+          type="number"
+          min="0"
+          inputmode="numeric"
+          [value]="line.discount"
+          (change)="setDiscount(line.productId, discount)"
+        />
+      </label>
+    </li>
+  } @empty {
+    <cdv-empty-state message="Choose a product to start a sale." i18n-message icon="shopping_cart" />
+  }
+</ul>
+
+<button
+  class="pay"
+  matButton="filled"
+  type="button"
+  [disabled]="cart.count() === 0"
+  (click)="checkout.emit()"
+>
+  <ng-container i18n>Pay</ng-container>&nbsp;<cdv-money [amount]="cart.total()" />
+</button>

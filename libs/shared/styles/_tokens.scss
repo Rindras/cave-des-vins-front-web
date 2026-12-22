@@ -1,0 +1,36 @@
+:root {
+  --color-primary: #722f37;
+  --color-primary-dark: #4a1f26;
+  --color-primary-soft: #f6ecee;
+  --color-on-primary: #ffffff;
+
+  --color-success: #2e7d32;
+  --color-success-soft: #e6f2e7;
+  --color-warning: #ed8b00;
+  --color-warning-text: #8a4b00;
+  --color-warning-soft: #fdf1df;
+  --color-danger: #c62828;
+  --color-danger-soft: #fbe9e9;
+  --color-info: #1f5fa8;
+  --color-info-soft: #e7f0fa;
+
+  --color-background: #f7f7f8;
+  --color-surface: #ffffff;
+  --color-border: #e2e0e3;
+  --color-text: #221c1e;
+  --color-text-muted: #655c60;
+
+  // Categorical chart slots, checked for contrast and colour-blind separation on --color-surface.
+  --chart-1: #a63a50;
+  --chart-2: #2a78d6;
+
+  --spacing-xs: 4px;
+  --spacing-sm: 8px;
+  --spacing-md: 16px;
+  --spacing-lg: 24px;
+  --spacing-xl: 32px;
+
+  --radius: 10px;
+  --shadow: 0 1px 2px rgb(34 28 30 / 6%), 0 2px 8px rgb(34 28 30 / 5%);
+  --touch-target: 44px;
+}

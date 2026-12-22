@@ -1,0 +1,37 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+ul {
+  flex: 1;
+  min-height: 0;
+  margin: var(--spacing-sm) 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+li {
+  padding: var(--spacing-sm) 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+input {
+  width: 56px;
+  height: 36px;
+  font: inherit;
+  text-align: center;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+}
+
+.discount {
+  width: 96px;
+}
+
+.pay {
+  height: 56px;
+  font-size: 1.1rem;
+}

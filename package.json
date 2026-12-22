@@ -1,0 +1,82 @@
+{
+  "name": "cave-des-vins-frontend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "^22.22.3 || ^24.15.0 || >=26.0.0"
+  },
+  "scripts": {
+    "ng": "ng",
+    "start": "ng serve web",
+    "start:mobile": "ng serve mobile --port 4300",
+    "mock-api": "node tools/mock-api/server.mjs",
+    "build": "npm run build:web && npm run build:mobile",
+    "build:web": "ng build web",
+    "build:mobile": "ng build mobile",
+    "test": "ng test web --watch=false",
+    "test:coverage": "ng test web --watch=false --coverage",
+    "e2e": "playwright test",
+    "lint": "eslint . --cache --cache-location .angular/eslintcache",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "i18n:extract": "ng extract-i18n web --output-path apps/web/src/locale",
+    "cap:sync": "npm run build:mobile && cd apps/mobile && cap sync",
+    "verify": "npm run format:check && npm run lint && npm run test:coverage && npm run build",
+    "prepare": "husky"
+  },
+  "lint-staged": {
+    "*.{ts,html}": [
+      "eslint --fix",
+      "prettier --write"
+    ],
+    "*.{scss,json,md,mjs,yml}": "prettier --write"
+  },
+  "dependencies": {
+    "@angular/cdk": "^22.3.4",
+    "@angular/common": "^22.3.4",
+    "@angular/compiler": "^22.3.4",
+    "@angular/core": "^22.3.4",
+    "@angular/forms": "^22.3.4",
+    "@angular/material": "^22.3.4",
+    "@angular/platform-browser": "^22.3.4",
+    "@angular/router": "^22.3.4",
+    "@angular/service-worker": "^22.3.4",
+    "@aparajita/capacitor-secure-storage": "^8.0.1",
+    "@capacitor-community/sqlite": "^9.0.0",
+    "@capacitor-mlkit/barcode-scanning": "^9.0.0",
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/app": "^9.0.3",
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/ios": "^9.2.0",
+    "@capacitor/network": "^9.0.3",
+    "@capacitor/splash-screen": "^9.0.3",
+    "@ionic/angular": "^9.1.1",
+    "chart.js": "^4.6.3",
+    "idb": "^8.0.4",
+    "ionicons": "^8.1.1",
+    "material-icons": "^1.13.14",
+    "rxjs": "~7.8.0",
+    "tslib": "^2.3.0"
+  },
+  "devDependencies": {
+    "@angular/build": "^22.3.2",
+    "@angular/cli": "^22.3.2",
+    "@angular/compiler-cli": "^22.3.4",
+    "@angular/localize": "^22.3.4",
+    "@capacitor/cli": "^9.2.0",
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^24.0.0",
+    "@vitest/coverage-v8": "^5.1.2",
+    "angular-eslint": "^22.8.0",
+    "eslint": "^10.17.0",
+    "fake-indexeddb": "^6.2.9",
+    "husky": "^9.1.7",
+    "jsdom": "^31.3.0",
+    "lint-staged": "^17.7.1",
+    "prettier": "^3.10.3",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.77.0",
+    "vitest": "^5.1.2"
+  }
+}

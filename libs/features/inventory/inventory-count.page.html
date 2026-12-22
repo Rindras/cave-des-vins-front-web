@@ -1,0 +1,67 @@
+@if (store.session(); as session) {
+  @let summary = store.summary();
+  <cdv-page-header [heading]="session.inventoryNumber">
+    @if (store.editable()) {
+      <button matButton="filled" type="button" [disabled]="submitting()" (click)="submit()" i18n>
+        Submit for validation
+      </button>
+    }
+  </cdv-page-header>
+
+  <div class="stat-grid">
+    <cdv-stat-card label="Counted" i18n-label format="number" [value]="summary.counted" />
+    <cdv-stat-card label="No difference" i18n-label format="number" [value]="summary.matching" />
+    <cdv-stat-card label="Shortages" i18n-label format="number" [value]="summary.shortages" />
+    <cdv-stat-card label="Surpluses" i18n-label format="number" [value]="summary.surpluses" />
+    <cdv-stat-card label="Total adjustment" i18n-label format="number" [value]="summary.totalAdjustment" />
+  </div>
+
+  <section class="card">
+    @if (store.saveError(); as message) {
+      <p class="error" role="alert">{{ message }}</p>
+    }
+    <div class="row">
+      <cdv-search-input (search)="store.term.set($event)" (submitted)="find($event)" />
+      <cdv-barcode-scanner (scanned)="find($event)" />
+      <mat-button-toggle-group
+        hideSingleSelectionIndicator
+        [value]="store.filter()"
+        (change)="store.filter.set($event.value)"
+        aria-label="Filter"
+        i18n-aria-label
+      >
+        @for (option of filters; track option.value) {
+          <mat-button-toggle [value]="option.value">{{ option.label }}</mat-button-toggle>
+        }
+      </mat-button-toggle-group>
+    </div>
+
+    <div class="line head muted" aria-hidden="true">
+      <span i18n>Product</span>
+      <span i18n>Expected</span>
+      <span i18n>Counted</span>
+      <span i18n>Difference</span>
+    </div>
+    <cdk-virtual-scroll-viewport itemSize="64">
+      <div class="line" *cdkVirtualFor="let item of store.items(); trackBy: trackById">
+        <span class="name"
+          >{{ item.productName }}<small class="muted">{{ item.sku }}</small></span
+        >
+        <span>{{ item.theoreticalQuantity }}</span>
+        <input
+          #field
+          type="number"
+          min="0"
+          inputmode="numeric"
+          [value]="item.physicalQuantity ?? ''"
+          [disabled]="!store.editable()"
+          [attr.aria-label]="item.productName"
+          (change)="record(item.productId, field)"
+        />
+        <strong [class.shortage]="(discrepancy(item) ?? 0) < 0">{{ discrepancy(item) ?? '–' }}</strong>
+      </div>
+    </cdk-virtual-scroll-viewport>
+  </section>
+} @else {
+  <cdv-loading-state />
+}

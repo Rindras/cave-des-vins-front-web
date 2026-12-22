@@ -1,0 +1,83 @@
+@if (completed(); as sale) {
+  <h2 mat-dialog-title class="row">
+    <mat-icon class="done" aria-hidden="true">check_circle</mat-icon>
+    <ng-container i18n>Sale saved on this device</ng-container>
+  </h2>
+  <mat-dialog-content>
+    <p class="muted" role="status">
+      @if (online()) {
+        <ng-container i18n>It is being sent to the server.</ng-container>
+      } @else {
+        <ng-container i18n>It will be sent to the server when the connection is back.</ng-container>
+      }
+    </p>
+    <cdv-receipt [sale]="sale" />
+  </mat-dialog-content>
+  <mat-dialog-actions align="end">
+    <button matButton type="button" (click)="print()">
+      <mat-icon>print</mat-icon><ng-container i18n>Print receipt</ng-container>
+    </button>
+    <button matButton="filled" type="button" mat-dialog-close cdkFocusInitial i18n>New sale</button>
+  </mat-dialog-actions>
+} @else {
+  <h2 mat-dialog-title i18n>Checkout</h2>
+  <mat-dialog-content class="stack">
+    <p class="total"><cdv-money [amount]="cart.total()" /></p>
+    <mat-button-toggle-group
+      hideSingleSelectionIndicator
+      [value]="method()"
+      (change)="method.set($event.value)"
+      aria-label="Payment method"
+      i18n-aria-label
+    >
+      @for (option of methods; track option.value) {
+        <mat-button-toggle [value]="option.value">{{ option.label }}</mat-button-toggle>
+      }
+    </mat-button-toggle-group>
+
+    @if (method() === 'CASH') {
+      <mat-form-field subscriptSizing="dynamic">
+        <mat-label i18n>Amount received</mat-label>
+        <input
+          #received
+          matInput
+          type="number"
+          min="0"
+          inputmode="numeric"
+          cdkFocusInitial
+          (input)="setReceived(received.valueAsNumber)"
+          (keydown.enter)="confirm()"
+        />
+      </mat-form-field>
+      <button
+        matButton="outlined"
+        type="button"
+        (click)="received.value = '' + cart.total(); setReceived(cart.total())"
+        i18n
+      >
+        Exact amount
+      </button>
+      <dl>
+        <dt i18n>Remaining</dt>
+        <dd><cdv-money [amount]="settlement().remaining" /></dd>
+        <dt i18n>Change to return</dt>
+        <dd><cdv-money [amount]="settlement().change" /></dd>
+      </dl>
+    }
+    @if (error(); as message) {
+      <p class="error" role="alert">{{ message }}</p>
+    }
+  </mat-dialog-content>
+  <mat-dialog-actions align="end">
+    <button matButton type="button" mat-dialog-close [disabled]="busy()" i18n>Cancel</button>
+    <button
+      matButton="filled"
+      type="button"
+      [disabled]="busy() || !settlement().settled"
+      (click)="confirm()"
+      i18n
+    >
+      Confirm sale
+    </button>
+  </mat-dialog-actions>
+}

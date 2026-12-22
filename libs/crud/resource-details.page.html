@@ -1,0 +1,69 @@
+<cdv-page-header [heading]="heading()" backLink="..">
+  @for (link of links(); track link.route) {
+    <a matButton="outlined" [routerLink]="link.route"
+      ><mat-icon>{{ link.icon }}</mat-icon
+      >{{ link.label }}</a
+    >
+  }
+  @for (action of actions(); track action.path) {
+    <button matButton="outlined" type="button" [disabled]="submission.busy()" (click)="runAction(action)">
+      <mat-icon>{{ action.icon }}</mat-icon>{{ action.label }}
+    </button>
+  }
+  @if (canEdit()) {
+    <a matButton="filled" routerLink="edit"
+      ><mat-icon>edit</mat-icon><ng-container i18n>Edit</ng-container></a
+    >
+  }
+</cdv-page-header>
+
+@if (error(); as message) {
+  <cdv-error-state [message]="message" (retry)="load()" />
+} @else if (record(); as row) {
+  <div class="stack">
+    @for (section of sections(); track section.title) {
+      <section class="card">
+        <h2>{{ section.title }}</h2>
+        <dl>
+          @for (item of section.rows; track item.key) {
+            @let value = valueOf(item, row);
+            <div>
+              <dt>{{ item.label }}</dt>
+              <dd>
+                @switch (item.format) {
+                  @case ('status') {
+                    <cdv-status-badge [status]="value" />
+                  }
+                  @case ('image') {
+                    @if (value) {
+                      <img [src]="value" [alt]="heading()" />
+                    } @else {
+                      —
+                    }
+                  }
+                  @default {
+                    {{ value | cdvValue: item.format }}
+                  }
+                }
+              </dd>
+            </div>
+          }
+        </dl>
+      </section>
+    }
+    @for (item of related(); track item.list.title) {
+      <section class="card">
+        <h2>{{ item.list.title }}</h2>
+        @if (item.error) {
+          <cdv-error-state [message]="item.error" (retry)="load()" />
+        } @else if (item.rows.length > 0) {
+          <cdv-data-table [caption]="item.list.title" [columns]="item.list.columns" [rows]="item.rows" />
+        } @else {
+          <cdv-empty-state />
+        }
+      </section>
+    }
+  </div>
+} @else {
+  <cdv-loading-state />
+}

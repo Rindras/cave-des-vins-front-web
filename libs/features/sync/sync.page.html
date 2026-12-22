@@ -1,0 +1,49 @@
+<cdv-page-header heading="Synchronization" i18n-heading>
+  <button matButton="filled" type="button" [disabled]="engine.state() === 'SYNCING'" (click)="synchronize()">
+    <mat-icon>sync</mat-icon><ng-container i18n>Synchronize now</ng-container>
+  </button>
+</cdv-page-header>
+
+<div class="stack">
+  <section class="card stack">
+    <cdv-sync-status [state]="engine.state()" />
+    <span>
+      <ng-container i18n>Last successful synchronization</ng-container>:
+      {{ engine.lastSuccessfulSync() | cdvValue: 'datetime' }}
+    </span>
+    @if (engine.lastError(); as message) {
+      <span role="alert">{{ message }}</span>
+    }
+  </section>
+
+  <div class="stat-grid">
+    <cdv-stat-card label="Waiting" i18n-label format="number" [value]="queue.waitingCount()" />
+    <cdv-stat-card label="Failed" i18n-label format="number" [value]="queue.failedCount()" />
+    <cdv-stat-card label="Conflicts" i18n-label format="number" [value]="queue.conflictCount()" />
+  </div>
+
+  <section class="card">
+    <h2 i18n>Operations</h2>
+    @for (operation of queue.operations(); track operation.id) {
+      <article class="row">
+        <div>
+          <strong>{{ operation.operationType | cdvValue: 'code' }}</strong>
+          · {{ operation.clientTimestamp | cdvValue: 'datetime' }}
+          @if (operation.lastError) {
+            <p class="muted">{{ operation.lastError }}</p>
+          }
+        </div>
+        <span class="spacer"></span>
+        <cdv-status-badge [status]="operation.status" />
+        @if (canRetry(operation)) {
+          <button matButton="outlined" type="button" (click)="queue.retry(operation)" i18n>Retry</button>
+          <button *cdvCan="permissions.syncResolve" matButton type="button" (click)="discard(operation)" i18n>
+            Give up
+          </button>
+        }
+      </article>
+    } @empty {
+      <cdv-empty-state message="Everything has been sent." i18n-message icon="cloud_done" />
+    }
+  </section>
+</div>

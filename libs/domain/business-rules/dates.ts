@@ -1,0 +1,32 @@
+import type { BusinessDate, DateRange } from '../models';
+
+export type PeriodPreset = 'TODAY' | 'WEEK' | 'MONTH' | 'YEAR' | 'CUSTOM';
+
+/** Calendar day of an instant in the business timezone, whatever the device timezone is. */
+export function toBusinessDate(instant: Date, timeZone: string): BusinessDate {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(instant);
+  const part = (type: string) => parts.find((candidate) => candidate.type === type)?.value ?? '';
+  return `${part('year')}-${part('month')}-${part('day')}`;
+}
+
+/** Period to date, ending today. Weeks start on Monday. */
+export function presetRange(preset: Exclude<PeriodPreset, 'CUSTOM'>, today: BusinessDate): DateRange {
+  switch (preset) {
+    case 'TODAY':
+      return { from: today, to: today };
+    case 'WEEK': {
+      const date = new Date(`${today}T00:00:00Z`);
+      date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 6) % 7));
+      return { from: date.toISOString().slice(0, 10), to: today };
+    }
+    case 'MONTH':
+      return { from: `${today.slice(0, 7)}-01`, to: today };
+    case 'YEAR':
+      return { from: `${today.slice(0, 4)}-01-01`, to: today };
+  }
+}

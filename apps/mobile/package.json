@@ -1,0 +1,12 @@
+{
+  "name": "cave-des-vins-mobile",
+  "private": true,
+  "dependencies": {
+    "@aparajita/capacitor-secure-storage": "*",
+    "@capacitor-community/sqlite": "*",
+    "@capacitor-mlkit/barcode-scanning": "*",
+    "@capacitor/app": "*",
+    "@capacitor/network": "*",
+    "@capacitor/splash-screen": "*"
+  }
+}

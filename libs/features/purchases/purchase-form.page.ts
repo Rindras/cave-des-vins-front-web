@@ -1,0 +1,122 @@
+import { Component, computed, inject, signal } from '@angular/core';
+import { FormArray, FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, Router } from '@angular/router';
+import { MatButtonModule } from '@angular/material/button';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatIconModule } from '@angular/material/icon';
+import { MatInputModule } from '@angular/material/input';
+import { MatSelectModule } from '@angular/material/select';
+import { API_PATHS, Clock } from '@cave/core';
+import { Submission, remoteData } from '@cave/crud';
+import { ResourceApiService } from '@cave/data-access';
+import { type Product, type PurchaseOrder, type Supplier, multiplyMoney, sumMoney } from '@cave/domain';
+import {
+  ErrorStateComponent,
+  LoadingStateComponent,
+  MoneyDisplayComponent,
+  PageHeaderComponent,
+  dateOrderValidator,
+  integerValidator,
+} from '@cave/shared';
+import { forkJoin } from 'rxjs';
+
+const createLine = () =>
+  new FormGroup({
+    productId: new FormControl('', { nonNullable: true, validators: Validators.required }),
+    quantity: new FormControl(1, {
+      nonNullable: true,
+      validators: [Validators.required, Validators.min(1), integerValidator],
+    }),
+    unitPrice: new FormControl(0, {
+      nonNullable: true,
+      validators: [Validators.required, Validators.min(0), integerValidator],
+    }),
+  });
+
+@Component({
+  selector: 'cdv-purchase-form-page',
+  imports: [
+    ReactiveFormsModule,
+    MatButtonModule,
+    MatFormFieldModule,
+    MatIconModule,
+    MatInputModule,
+    MatSelectModule,
+    ErrorStateComponent,
+    LoadingStateComponent,
+    MoneyDisplayComponent,
+    PageHeaderComponent,
+  ],
+  providers: [Submission],
+  templateUrl: './purchase-form.page.html',
+  styleUrl: './purchase-form.page.scss',
+})
+export class PurchaseFormPage {
+  private readonly api = inject(ResourceApiService);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  protected readonly submission = inject(Submission);
+
+  protected readonly reference = remoteData(
+    () => undefined,
+    () =>
+      forkJoin({
+        suppliers: this.api.all<Supplier>(API_PATHS.suppliers),
+        products: this.api.all<Product>(API_PATHS.products),
+      }),
+  );
+  protected readonly lines = new FormArray([createLine()], Validators.required);
+  protected readonly form = new FormGroup(
+    {
+      supplierId: new FormControl('', { nonNullable: true, validators: Validators.required }),
+      orderDate: new FormControl(inject(Clock).today(), {
+        nonNullable: true,
+        validators: Validators.required,
+      }),
+      expectedDate: new FormControl<string | null>(null),
+      items: this.lines,
+    },
+    dateOrderValidator('orderDate', 'expectedDate'),
+  );
+  private readonly value = toSignal(this.lines.valueChanges, { initialValue: this.lines.value });
+  protected readonly showErrors = signal(false);
+  protected readonly total = computed(() => {
+    const amounts = this.value().map(({ quantity = 0, unitPrice = 0 }) => [unitPrice, quantity] as const);
+    return amounts.flat().every(Number.isSafeInteger)
+      ? sumMoney(amounts.map(([price, quantity]) => multiplyMoney(price, quantity)))
+      : null;
+  });
+
+  protected addLine(): void {
+    this.lines.push(createLine());
+  }
+
+  protected removeLine(index: number): void {
+    this.lines.removeAt(index);
+  }
+
+  protected fillPrice(index: number, productId: string): void {
+    const price = this.reference.value()?.products.find(({ id }) => id === productId)?.purchasePrice;
+    if (price !== undefined) {
+      this.lines.at(index).controls.unitPrice.setValue(price);
+    }
+  }
+
+  protected async save(): Promise<void> {
+    if (this.form.invalid) {
+      this.showErrors.set(true);
+      this.form.markAllAsTouched();
+      return;
+    }
+    const body = this.form.getRawValue();
+    const saved = await this.submission.send(
+      body,
+      (key) => this.api.post<PurchaseOrder>(API_PATHS.purchaseOrders, body, key),
+      { form: this.form, success: $localize`Saved` },
+    );
+    if (saved) {
+      await this.router.navigate(['..', saved.value.id], { relativeTo: this.route });
+    }
+  }
+}

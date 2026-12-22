@@ -1,0 +1,43 @@
+{
+  "compileOnSave": false,
+  "compilerOptions": {
+    "rootDir": ".",
+    "strict": true,
+    "noImplicitOverride": true,
+    "noPropertyAccessFromIndexSignature": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "experimentalDecorators": true,
+    "importHelpers": true,
+    "target": "ES2022",
+    "module": "preserve",
+    "paths": {
+      "@cave/domain": ["./libs/domain/index.ts"],
+      "@cave/core": ["./libs/core/index.ts"],
+      "@cave/data-access": ["./libs/data-access/index.ts"],
+      "@cave/state": ["./libs/state/index.ts"],
+      "@cave/shared": ["./libs/shared/index.ts"],
+      "@cave/shared/confirm": ["./libs/shared/components/confirm.service.ts"],
+      "@cave/charts": ["./libs/charts/index.ts"],
+      "@cave/crud": ["./libs/crud/index.ts"],
+      "@cave/shell": ["./libs/shell/index.ts"],
+      "@cave/testing": ["./libs/testing/index.ts"],
+      "@cave/features/*": ["./libs/features/*"]
+    }
+  },
+  "angularCompilerOptions": {
+    "enableI18nLegacyMessageIdFormat": false,
+    "strictInjectionParameters": true,
+    "strictInputAccessModifiers": true,
+    "strictTemplates": true
+  },
+  "files": [],
+  "references": [
+    { "path": "./apps/web/tsconfig.app.json" },
+    { "path": "./apps/web/tsconfig.spec.json" },
+    { "path": "./apps/mobile/tsconfig.app.json" },
+    { "path": "./tsconfig.tools.json" }
+  ]
+}

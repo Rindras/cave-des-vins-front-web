@@ -1,0 +1,57 @@
+<main>
+  <form class="card stack" [formGroup]="form" (ngSubmit)="submit()">
+    <header>
+      <mat-icon aria-hidden="true">wine_bar</mat-icon>
+      <h1>La Cave des Vins</h1>
+    </header>
+
+    @if (!online()) {
+      <p class="notice" role="status">
+        <mat-icon aria-hidden="true">cloud_off</mat-icon>
+        @if (offlineAvailable()) {
+          <span i18n>You are offline. People who signed in on this device recently can still work.</span>
+        } @else {
+          <span i18n>You are offline. Connect to the Internet for the first sign-in on this device.</span>
+        }
+      </p>
+    }
+
+    <mat-form-field>
+      <mat-label i18n>Username or email</mat-label>
+      <input matInput formControlName="username" autocomplete="username" autocapitalize="none" />
+      <mat-error i18n>Enter your username.</mat-error>
+    </mat-form-field>
+
+    <mat-form-field>
+      <mat-label i18n>Password</mat-label>
+      <input
+        matInput
+        formControlName="password"
+        autocomplete="current-password"
+        [type]="passwordVisible() ? 'text' : 'password'"
+      />
+      <button
+        matIconButton
+        matSuffix
+        type="button"
+        [attr.aria-pressed]="passwordVisible()"
+        (click)="passwordVisible.set(!passwordVisible())"
+        aria-label="Show password"
+        i18n-aria-label
+      >
+        <mat-icon>{{ passwordVisible() ? 'visibility_off' : 'visibility' }}</mat-icon>
+      </button>
+      <mat-error i18n>Enter your password.</mat-error>
+    </mat-form-field>
+
+    <mat-checkbox formControlName="rememberDevice" i18n>
+      Remember this device and allow offline work
+    </mat-checkbox>
+
+    @if (error(); as message) {
+      <p class="error" role="alert">{{ message }}</p>
+    }
+
+    <button matButton="filled" type="submit" [disabled]="busy()" i18n>Sign in</button>
+  </form>
+</main>

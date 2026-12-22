@@ -1,0 +1,79 @@
+<cdv-page-header heading="New purchase order" i18n-heading backLink=".." />
+
+@if (reference.error(); as message) {
+  <cdv-error-state [message]="message" (retry)="reference.reload()" />
+} @else if (reference.value(); as data) {
+  <form class="stack" [formGroup]="form" (ngSubmit)="save()">
+    <section class="card row">
+      <mat-form-field>
+        <mat-label i18n>Supplier</mat-label>
+        <mat-select formControlName="supplierId">
+          @for (supplier of data.suppliers; track supplier.id) {
+            <mat-option [value]="supplier.id">{{ supplier.name }}</mat-option>
+          }
+        </mat-select>
+        <mat-error i18n>Choose a supplier.</mat-error>
+      </mat-form-field>
+      <mat-form-field>
+        <mat-label i18n>Order date</mat-label>
+        <input matInput type="date" formControlName="orderDate" />
+      </mat-form-field>
+      <mat-form-field floatLabel="always">
+        <mat-label i18n>Expected delivery</mat-label>
+        <input matInput type="date" formControlName="expectedDate" />
+      </mat-form-field>
+    </section>
+
+    <section class="card stack" formArrayName="items">
+      <h2 i18n>Products</h2>
+      @for (line of lines.controls; track line; let index = $index) {
+        <div class="line" [formGroupName]="index">
+          <mat-form-field class="product" subscriptSizing="dynamic">
+            <mat-label i18n>Product</mat-label>
+            <mat-select formControlName="productId" (selectionChange)="fillPrice(index, $event.value)">
+              @for (product of data.products; track product.id) {
+                <mat-option [value]="product.id">{{ product.name }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field subscriptSizing="dynamic">
+            <mat-label i18n>Quantity</mat-label>
+            <input matInput type="number" min="1" inputmode="numeric" formControlName="quantity" />
+          </mat-form-field>
+          <mat-form-field subscriptSizing="dynamic">
+            <mat-label i18n>Unit price</mat-label>
+            <input matInput type="number" min="0" inputmode="numeric" formControlName="unitPrice" />
+          </mat-form-field>
+          <button
+            matIconButton
+            type="button"
+            (click)="removeLine(index)"
+            aria-label="Remove product"
+            i18n-aria-label
+          >
+            <mat-icon>delete</mat-icon>
+          </button>
+        </div>
+      }
+      <div class="row">
+        <button matButton type="button" (click)="addLine()">
+          <mat-icon>add</mat-icon><ng-container i18n>Add a product</ng-container>
+        </button>
+        <span class="spacer"></span>
+        <strong><ng-container i18n>Total</ng-container>: <cdv-money [amount]="total()" /></strong>
+      </div>
+    </section>
+
+    @if (showErrors() && form.invalid) {
+      <p class="error" role="alert" i18n>
+        Choose a supplier and at least one product. Delivery cannot be before the order date.
+      </p>
+    }
+    <div class="row">
+      <span class="spacer"></span>
+      <button matButton="filled" type="submit" [disabled]="submission.busy()" i18n>Save</button>
+    </div>
+  </form>
+} @else {
+  <cdv-loading-state />
+}

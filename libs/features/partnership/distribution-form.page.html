@@ -1,0 +1,65 @@
+<cdv-page-header heading="New distribution" i18n-heading backLink=".." />
+
+<div class="stack">
+  <section class="card row">
+    <mat-form-field subscriptSizing="dynamic" floatLabel="always">
+      <mat-label i18n>Financial period</mat-label>
+      <input #month matInput type="month" [value]="period()" (change)="setPeriod(month.value)" />
+    </mat-form-field>
+    <mat-form-field subscriptSizing="dynamic">
+      <mat-label i18n>Reinvestment</mat-label>
+      <input
+        #percent
+        matInput
+        type="number"
+        min="0"
+        max="100"
+        [value]="reinvestmentBps() / 100"
+        (change)="setReinvestment(percent.valueAsNumber)"
+      />
+      <span matTextSuffix>%</span>
+    </mat-form-field>
+  </section>
+
+  @if (source.error(); as message) {
+    <cdv-error-state [message]="message" (retry)="source.reload()" />
+  } @else if (preview(); as result) {
+    <div class="stat-grid">
+      <cdv-stat-card label="Net distributable profit" i18n-label [value]="netProfit()" />
+      <cdv-stat-card label="Reinvested" i18n-label [value]="result.reinvestmentAmount" />
+      <cdv-stat-card label="Distributed" i18n-label [value]="result.distributionAmount" />
+    </div>
+    <section class="card">
+      <h2 i18n>Amount per partner</h2>
+      <table class="plain-table">
+        <tbody>
+          @for (share of result.shares; track share.partnerId) {
+            <tr>
+              <th scope="row">{{ share.partnerName }}</th>
+              <td class="numeric"><cdv-money [amount]="share.amount" /></td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </section>
+    <div class="row">
+      <span class="muted" i18n>The server checks these amounts before saving.</span>
+      <span class="spacer"></span>
+      <button
+        matButton="filled"
+        type="button"
+        [disabled]="submission.busy() || result.distributionAmount === 0"
+        (click)="save()"
+        i18n
+      >
+        Submit for approval
+      </button>
+    </div>
+  } @else if (source.value()) {
+    <p class="card" role="alert" i18n>
+      Reinvestment must be between 0 and 100%, and the ownership of active partners must add up to 100%.
+    </p>
+  } @else {
+    <cdv-loading-state />
+  }
+</div>

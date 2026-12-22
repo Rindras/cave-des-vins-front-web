@@ -1,0 +1,30 @@
+.total {
+  margin: 0;
+  font-size: 2rem;
+  font-weight: 700;
+}
+
+.done {
+  color: var(--color-success);
+}
+
+.error {
+  color: var(--color-danger);
+}
+
+mat-button-toggle-group {
+  flex-wrap: wrap;
+}
+
+dl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--spacing-xs) var(--spacing-md);
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+dd {
+  margin: 0;
+  font-weight: 600;
+}
