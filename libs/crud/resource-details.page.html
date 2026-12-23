@@ -10,6 +10,25 @@
       <mat-icon>{{ action.icon }}</mat-icon>{{ action.label }}
     </button>
   }
+  @if (document(); as current) {
+    <button matButton="outlined" type="button" [disabled]="submission.busy()" (click)="file.click()">
+      <mat-icon>attach_file</mat-icon>
+      @if (current.exists) {
+        <ng-container i18n>Replace the bill</ng-container>
+      } @else {
+        <ng-container i18n>Add the bill</ng-container>
+      }
+    </button>
+    <input
+      #file
+      type="file"
+      hidden
+      [accept]="acceptedDocuments"
+      aria-label="Bill or receipt"
+      i18n-aria-label
+      (change)="attach(file)"
+    />
+  }
   @if (canEdit()) {
     <a matButton="filled" routerLink="edit"
       ><mat-icon>edit</mat-icon><ng-container i18n>Edit</ng-container></a
@@ -37,6 +56,16 @@
                   @case ('link') {
                     @if (isWebAddress(value)) {
                       <a [href]="value" target="_blank" rel="noopener noreferrer" i18n>Open the document</a>
+                    } @else if (isStoredDocument(value)) {
+                      <button
+                        matButton
+                        type="button"
+                        [disabled]="submission.busy()"
+                        (click)="openDocument(value)"
+                        i18n
+                      >
+                        Open the document
+                      </button>
                     } @else {
                       {{ value | cdvValue }}
                     }
@@ -59,7 +88,11 @@
         } @else if (item.rows.length > 0) {
           <cdv-data-table [caption]="item.list.title" [columns]="item.list.columns" [rows]="item.rows" />
         } @else {
-          <cdv-empty-state />
+          @if (item.list.empty; as message) {
+            <p class="muted">{{ message }}</p>
+          } @else {
+            <cdv-empty-state />
+          }
         }
       </section>
     }

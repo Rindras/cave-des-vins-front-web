@@ -24,6 +24,11 @@
           }
         </th>
       }
+      @if (action(); as button) {
+        <th scope="col">
+          <span class="visually-hidden">{{ button.label }}</span>
+        </th>
+      }
     </tr>
   </thead>
   <tbody>
@@ -45,6 +50,18 @@
                 {{ value | cdvValue: column.format }}
               }
             }
+          </td>
+        }
+        @if (action(); as button) {
+          <td>
+            <button
+              matButton="outlined"
+              type="button"
+              [disabled]="button.disabled ?? false"
+              (click)="actionClick.emit(row)"
+            >
+              {{ button.label }}
+            </button>
           </td>
         }
       </tr>

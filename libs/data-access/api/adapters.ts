@@ -1,4 +1,12 @@
-import { type Product, addDays, daysBetween, stockStatus } from '@cave/domain';
+import {
+  type Expense,
+  type Product,
+  type RecurringExpense,
+  isCreatedBy,
+  recurringSchedule,
+  stockStatus,
+  uncreatedOccurrence,
+} from '@cave/domain';
 import { type Observable, from, map, mergeMap, reduce } from 'rxjs';
 import { API_PATHS } from '@cave/core';
 import type { ApiClient, ApiRow } from './api-client.service';
@@ -63,15 +71,23 @@ const INVENTORY_STATUSES: Readonly<Record<string, string>> = {
   COMPLETED: 'VALIDATED',
 };
 
-/** `endDate` is the payment deadline of the first occurrence; the next ones get as many days. */
-function paymentTerms({ startDate, endDate, nextDueDate }: ApiRow): Fields {
-  if (typeof startDate !== 'string' || typeof endDate !== 'string') {
-    return {};
+const expenseAmounts = (row: ApiRow) => ({
+  amount: amount(row['amount']),
+  paidAmount: amount(row['paidAmount']) ?? 0,
+  remainingAmount: amount(row['remainingAmount']) ?? 0,
+});
+
+function recurringDates(row: ApiRow, today = ''): Fields {
+  const { active, nextDueDate } = row;
+  const schedule = recurringSchedule(row as unknown as RecurringExpense, today);
+  if (typeof nextDueDate !== 'string') {
+    return { ...schedule };
   }
-  const paymentDays = daysBetween(startDate, endDate);
   return {
-    paymentDays,
-    nextDeadline: typeof nextDueDate === 'string' ? addDays(nextDueDate, paymentDays) : undefined,
+    ...schedule,
+    // Later than the calculated one when occurrences are paid in advance.
+    nextDueDate: nextDueDate > schedule.nextDueDate ? nextDueDate : schedule.nextDueDate,
+    uncreated: active ? uncreatedOccurrence(nextDueDate, schedule.paymentDays, today) : undefined,
   };
 }
 
@@ -92,6 +108,14 @@ const readSalaryRecord = (row: ApiRow, name: NameLookup): ApiRow => ({
   employeeName: name('employee', row['employeeId']),
   baseSalary: amount(row['baseSalary']),
 });
+
+const PAYMENT: ResourceAdapter = {
+  // The backend expects a time as well, and takes the current one when there is none.
+  write: ({ paymentDate, ...body }, today) =>
+    typeof paymentDate === 'string' && paymentDate !== today
+      ? { ...body, paymentDate: `${paymentDate}T12:00:00` }
+      : body,
+};
 
 /** Keys are backend paths, with `:id` in place of identifiers. */
 export const ADAPTERS: Readonly<Record<string, ResourceAdapter>> = {
@@ -215,29 +239,35 @@ export const ADAPTERS: Readonly<Record<string, ResourceAdapter>> = {
     serverDate: 'expenseDate',
     read: (row, name) => ({
       ...row,
-      amount: amount(row['amount']),
-      paidAmount: amount(row['paidAmount']) ?? 0,
-      remainingAmount: amount(row['remainingAmount']) ?? 0,
+      ...expenseAmounts(row),
       categoryName: name('expenseCategory', row['categoryId']),
     }),
   },
-  [`${P.expenses}/:id/pay`]: {
-    // The backend expects a time as well, and takes the current one when there is none.
-    write: ({ paymentDate, ...body }, today) =>
-      typeof paymentDate === 'string' && paymentDate !== today
-        ? { ...body, paymentDate: `${paymentDate}T12:00:00` }
-        : body,
-  },
+  [`${P.expenses}/:id/pay`]: PAYMENT,
+  [`${P.recurringExpenses}/:id/occurrences/:id/pay`]: PAYMENT,
   [P.expenseCategories]: { listOnly: true },
   [P.recurringExpenses]: {
     names: ['expenseCategory'],
     listOnly: true,
-    read: (row, name) => ({
+    // The date the backend stores moves at 06:00 or with a payment, one occurrence at a time.
+    read: (row, name, day) => ({
       ...row,
-      ...paymentTerms(row),
+      ...recurringDates(row, day(new Date().toISOString())),
       amount: amount(row['amount']),
       categoryName: name('expenseCategory', row['categoryId']),
     }),
+    completeRecord: (row, { client }) => {
+      const series = row as unknown as RecurringExpense;
+      const until = ({ expenseDate }: ApiRow) => String(expenseDate) < series.startDate;
+      return client.rows<ApiRow>(P.expenses, { until }).pipe(
+        map((rows) => ({
+          ...row,
+          expenses: rows
+            .map((expense) => ({ ...expense, ...expenseAmounts(expense) }))
+            .filter((expense) => isCreatedBy(series, expense as unknown as Expense)),
+        })),
+      );
+    },
   },
   [P.salaryPayments]: {
     names: ['employee'],
@@ -345,5 +375,5 @@ export function recordOf(path: string): { readonly list: string; readonly id: st
 }
 
 function keyOf(path: string): string {
-  return path.replace(/\/\d+(?=\/|$)/g, '/:id');
+  return path.replace(/\/[\d-]+(?=\/|$)/g, '/:id');
 }

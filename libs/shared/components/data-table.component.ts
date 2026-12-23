@@ -1,4 +1,5 @@
 import { Component, computed, inject, input, output } from '@angular/core';
+import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { SessionStore } from '@cave/core';
 import type { Identifiable, Permission } from '@cave/domain';
@@ -16,6 +17,12 @@ export interface ColumnDef<T> {
   readonly permission?: Permission;
 }
 
+/** Button at the end of each row. */
+export interface RowAction {
+  readonly label: string;
+  readonly disabled?: boolean;
+}
+
 export function columnValue<T>(column: ColumnDef<T>, row: T): unknown {
   return column.value ? column.value(row) : (row as Record<string, unknown>)[column.key];
 }
@@ -23,7 +30,7 @@ export function columnValue<T>(column: ColumnDef<T>, row: T): unknown {
 /** Table on large screens, list of cards on phones. */
 @Component({
   selector: 'cdv-data-table',
-  imports: [MatIconModule, StatusBadgeComponent, ValuePipe],
+  imports: [MatButtonModule, MatIconModule, StatusBadgeComponent, ValuePipe],
   templateUrl: './data-table.component.html',
   styleUrl: './data-table.component.scss',
 })
@@ -36,9 +43,11 @@ export class DataTableComponent<T extends Identifiable> {
   /** Spring syntax: `name,asc`. */
   readonly sort = input<string>();
   readonly clickable = input(false);
+  readonly action = input<RowAction>();
 
   readonly sortChange = output<string>();
   readonly rowClick = output<T>();
+  readonly actionClick = output<T>();
 
   protected readonly visibleColumns = computed(() =>
     this.columns().filter(({ permission }) => this.session.can(permission)),

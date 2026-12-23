@@ -2,12 +2,15 @@ import { Component, computed, effect, inject, input, signal, untracked } from '@
 import { RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
+import { MatSnackBar } from '@angular/material/snack-bar';
 import { SessionStore, toAppError } from '@cave/core';
 import { ResourceApiService, SyncEngineService } from '@cave/data-access';
 import type { Identifiable } from '@cave/domain';
 import {
+  ACCEPTED_DOCUMENTS,
   ConfirmService,
   DataTableComponent,
+  DocumentViewer,
   EmptyStateComponent,
   ErrorStateComponent,
   LoadingStateComponent,
@@ -15,6 +18,11 @@ import {
   StatusBadgeComponent,
   ValuePipe,
   columnValue,
+  documentName,
+  documentProblem,
+  documentType,
+  extensionOf,
+  isStoredDocument,
   isWebAddress,
 } from '@cave/shared';
 import { firstValueFrom } from 'rxjs';
@@ -56,6 +64,8 @@ export class ResourceDetailsPage {
   private readonly confirm = inject(ConfirmService);
   private readonly references = inject(ReferenceDataService);
   private readonly sync = inject(SyncEngineService);
+  private readonly viewer = inject(DocumentViewer);
+  private readonly snackBar = inject(MatSnackBar);
   protected readonly submission = inject(Submission);
 
   protected readonly record = signal<Identifiable | null>(null);
@@ -86,7 +96,16 @@ export class ResourceDetailsPage {
       this.session.can(form.updatePermission ?? form.createPermission) && (form.editable?.(record) ?? true)
     );
   });
+  /** What the document button needs, when the user may use it. */
+  protected readonly document = computed(() => {
+    const { document } = this.definition();
+    const [allowed] = this.permitted(document ? [document] : []);
+    const record = this.record();
+    return allowed && record ? { exists: Boolean(allowed.current(record)) } : null;
+  });
+  protected readonly acceptedDocuments = ACCEPTED_DOCUMENTS;
   protected readonly isWebAddress = isWebAddress;
+  protected readonly isStoredDocument = isStoredDocument;
   protected readonly actions = computed(() => this.permitted(this.definition().actions ?? []));
   protected readonly links = computed(() => this.permitted(this.definition().links ?? []));
 
@@ -124,7 +143,7 @@ export class ResourceDetailsPage {
     const options = await this.references.optionsFor(fields).catch(() => ({}));
     const answer = await this.confirm.ask({
       title: action.label,
-      message: action.confirm,
+      message: typeof action.confirm === 'function' ? action.confirm(record) : action.confirm,
       confirmLabel: action.label,
       fields,
       options,
@@ -133,7 +152,7 @@ export class ResourceDetailsPage {
       return;
     }
     const { endpoint, affectsCatalogue } = this.definition();
-    const path = `${endpoint}/${this.id()}/${action.path}`;
+    const path = `${action.target?.(record) ?? `${endpoint}/${this.id()}`}/${action.path}`;
     const body = { ...action.body, ...answer };
     const done = await this.submission.send(() => this.api[action.method ?? 'post'](path, body), {
       success: $localize`Done`,
@@ -143,6 +162,46 @@ export class ResourceDetailsPage {
         await this.sync.run();
       }
       await this.load();
+    }
+  }
+
+  protected async attach(input: HTMLInputElement): Promise<void> {
+    const file = input.files?.[0];
+    // Otherwise choosing the same file again would do nothing.
+    input.value = '';
+    if (!file) {
+      return;
+    }
+    const problem = documentProblem(file);
+    if (problem) {
+      this.snackBar.open(problem, $localize`Close`, { duration: 8_000 });
+      return;
+    }
+    if (this.document()?.exists) {
+      const answer = await this.confirm.ask({
+        title: $localize`Replace the bill`,
+        message: $localize`The current document will no longer be available here.`,
+        confirmLabel: $localize`Replace`,
+      });
+      if (!answer) {
+        return;
+      }
+    }
+    const path = `${this.definition().endpoint}/${this.id()}/attachment`;
+    const done = await this.submission.send(() => this.api.upload(path, file, documentName(file)), {
+      success: $localize`Saved`,
+    });
+    if (done) {
+      await this.load();
+    }
+  }
+
+  protected async openDocument(address: string): Promise<void> {
+    const loaded = await this.submission.read(() => this.api.download(address));
+    if (loaded) {
+      // The backend does not say what kind of file it is.
+      const content = new Blob([loaded.value], { type: documentType(address) });
+      await this.viewer.open(content, `${this.heading()}.${extensionOf(address)}`);
     }
   }
 
@@ -158,9 +217,9 @@ export class ResourceDetailsPage {
     }
   }
 
-  private permitted<
-    A extends Pick<ResourceAction<Identifiable>, 'permission' | 'visible' | 'label' | 'icon'>,
-  >(items: readonly A[]): readonly A[] {
+  private permitted<A extends Pick<ResourceAction<Identifiable>, 'permission' | 'visible'>>(
+    items: readonly A[],
+  ): readonly A[] {
     const record = this.record();
     return record
       ? items.filter(({ permission, visible }) => this.session.can(permission) && (visible?.(record) ?? true))

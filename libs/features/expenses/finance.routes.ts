@@ -1,19 +1,20 @@
 import type { Routes } from '@angular/router';
 import { API_PATHS } from '@cave/core';
-import { DATE_RANGE_FILTERS, type ResourceDefinition, resourceRoutes } from '@cave/crud';
+import { DATE_RANGE_FILTERS, type ResourceAction, type ResourceDefinition, resourceRoutes } from '@cave/crud';
 import {
   EXPENSE_STATUSES,
   type Expense,
   type ExpenseCategory,
-  PAYMENT_METHODS,
   PERMISSIONS,
   type RecurringExpense,
+  displayDate,
+  isUnpaid,
+  nextPayment,
 } from '@cave/domain';
 import { type FieldDef, codeLabel, dateOrderValidator, statusPresentation } from '@cave/shared';
+import { PAYMENT_WARNING, paymentFields, paymentTarget } from './expense-payment';
 
 const permission = PERMISSIONS.expenseCreate;
-const settled = ({ status }: Expense) => status === 'PAID' || status === 'CANCELLED';
-const paymentMethods = PAYMENT_METHODS.map((value) => ({ value, label: codeLabel(value) }));
 const categoryField: FieldDef = {
   key: 'categoryId',
   label: $localize`Category`,
@@ -27,14 +28,8 @@ const requiredCategory: FieldDef = {
   hint: $localize`To add one: Finance, then Categories.`,
 };
 
-/** The backend stores the address of a document, not the document itself. */
-const attachmentField: FieldDef = {
-  key: 'attachmentUrl',
-  label: $localize`Link to the bill or receipt`,
-  type: 'url',
-  maxLength: 1000,
-  hint: $localize`Address of the document, starting with https://`,
-};
+/** The backend refuses any change, the bill included, once a payment is recorded. */
+const changeable = (expense: Expense) => isUnpaid(expense) && expense.paidAmount === 0;
 
 const EXPENSES: ResourceDefinition<Expense> = {
   endpoint: API_PATHS.expenses,
@@ -43,6 +38,7 @@ const EXPENSES: ResourceDefinition<Expense> = {
   searchable: true,
   defaultSort: 'expenseDate,desc',
   heading: ({ expenseNumber }) => expenseNumber,
+  document: { current: ({ attachmentUrl }) => attachmentUrl, permission, visible: changeable },
   columns: [
     { key: 'expenseNumber', label: $localize`Number`, sortable: true },
     { key: 'description', label: $localize`Description` },
@@ -68,8 +64,7 @@ const EXPENSES: ResourceDefinition<Expense> = {
   ],
   form: {
     createPermission: permission,
-    // The backend refuses once a payment is recorded or the due date has passed.
-    editable: ({ status }) => status === 'PENDING',
+    editable: changeable,
     validators: [dateOrderValidator('expenseDate', 'dueDate')],
     fields: [
       { key: 'description', label: $localize`Description`, type: 'text', required: true, maxLength: 500 },
@@ -77,7 +72,6 @@ const EXPENSES: ResourceDefinition<Expense> = {
       { key: 'amount', label: $localize`Amount`, type: 'money', required: true, min: 1 },
       { key: 'expenseDate', label: $localize`Expense date`, type: 'date', required: true },
       { key: 'dueDate', label: $localize`Due date`, type: 'date' },
-      attachmentField,
       { key: 'notes', label: $localize`Notes`, type: 'textarea' },
     ],
   },
@@ -107,38 +101,16 @@ const EXPENSES: ResourceDefinition<Expense> = {
       icon: 'payments',
       path: 'pay',
       permission,
-      visible: (expense) => !settled(expense),
-      confirm: $localize`Once a payment is recorded, the expense can no longer be changed. A cash payment is deducted from the open cash session; if none is open, it is missing from the cash balance.`,
-      fields: ({ remainingAmount }) => [
-        {
-          key: 'amount',
-          label: $localize`Amount paid`,
-          type: 'money',
-          min: 1,
-          max: remainingAmount,
-          hint: $localize`Everything that remains if left empty.`,
-        },
-        {
-          key: 'paymentMethod',
-          label: $localize`Payment method`,
-          type: 'select',
-          required: true,
-          options: paymentMethods,
-        },
-        {
-          key: 'paymentDate',
-          label: $localize`Payment date`,
-          type: 'date',
-          hint: $localize`Today if left empty.`,
-        },
-      ],
+      visible: isUnpaid,
+      confirm: PAYMENT_WARNING,
+      fields: paymentFields,
     },
     {
       label: $localize`Cancel expense`,
       icon: 'cancel',
       path: 'cancel',
       permission,
-      visible: (expense) => !settled(expense) && expense.paidAmount === 0,
+      visible: changeable,
       confirm: $localize`This cannot be undone.`,
     },
     {
@@ -146,24 +118,49 @@ const EXPENSES: ResourceDefinition<Expense> = {
       icon: 'cancel',
       path: 'cancel',
       permission,
-      visible: (expense) => !settled(expense) && expense.paidAmount > 0,
+      visible: (expense) => isUnpaid(expense) && expense.paidAmount > 0,
       confirm: $localize`Part of this expense is already paid. Cancelling does not put that money back in the cash register, and removes the whole expense from the results. This cannot be undone.`,
     },
   ],
 };
+
+/** Pays what is due, the oldest first, or the next occurrence before its date: never both at once. */
+const recurringPayment = (inAdvance: boolean): ResourceAction<RecurringExpense> => ({
+  label: inAdvance ? $localize`Pay in advance` : $localize`Mark as paid`,
+  icon: 'payments',
+  path: 'pay',
+  permission,
+  visible: (series) => {
+    const payment = nextPayment(series);
+    return payment !== undefined && (payment.status === 'UPCOMING') === inAdvance;
+  },
+  target: (series) => {
+    const payment = nextPayment(series);
+    return payment ? paymentTarget(payment) : '';
+  },
+  confirm: (series) => {
+    const date = displayDate(nextPayment(series)?.expenseDate ?? '');
+    return $localize`Expense of ${date}:date:.` + ` ${PAYMENT_WARNING}`;
+  },
+  fields: (series) => {
+    const payment = nextPayment(series);
+    return payment ? paymentFields(payment) : [];
+  },
+});
 
 const RECURRING: ResourceDefinition<RecurringExpense> = {
   endpoint: API_PATHS.recurringExpenses,
   title: $localize`Recurring expenses`,
   singular: $localize`recurring expense`,
   heading: ({ description }) => description,
+  document: { current: ({ attachmentUrl }) => attachmentUrl, permission },
   columns: [
     { key: 'description', label: $localize`Description` },
     { key: 'categoryName', label: $localize`Category` },
     { key: 'amount', label: $localize`Amount`, format: 'money' },
     { key: 'frequency', label: $localize`Frequency`, format: 'code' },
+    { key: 'currentDeadline', label: $localize`Pay by`, format: 'date' },
     { key: 'nextDueDate', label: $localize`Next occurrence`, format: 'date' },
-    { key: 'nextDeadline', label: $localize`Pay by`, format: 'date' },
     { key: 'active', label: $localize`Status`, format: 'status' },
   ],
   form: {
@@ -195,7 +192,6 @@ const RECURRING: ResourceDefinition<RecurringExpense> = {
         type: 'date',
         hint: $localize`The next ones get the same number of days.`,
       },
-      attachmentField,
     ],
   },
   sections: [
@@ -207,14 +203,31 @@ const RECURRING: ResourceDefinition<RecurringExpense> = {
         { key: 'startDate', label: $localize`First occurrence`, format: 'date' },
         { key: 'endDate', label: $localize`First payment deadline`, format: 'date' },
         { key: 'paymentDays', label: $localize`Days to pay`, format: 'number' },
+        { key: 'currentDeadline', label: $localize`Pay by`, format: 'date' },
         { key: 'nextDueDate', label: $localize`Next occurrence`, format: 'date' },
-        { key: 'nextDeadline', label: $localize`Pay by`, format: 'date' },
         { key: 'attachmentUrl', label: $localize`Bill or receipt`, format: 'link' },
         { key: 'active', label: $localize`Status`, format: 'status' },
       ],
     },
   ],
+  related: [
+    {
+      title: $localize`Payments`,
+      rows: ({ expenses = [] }) => expenses,
+      columns: [
+        { key: 'expenseNumber', label: $localize`Number` },
+        { key: 'expenseDate', label: $localize`Date`, format: 'date' },
+        { key: 'dueDate', label: $localize`Pay by`, format: 'date' },
+        { key: 'amount', label: $localize`Amount`, format: 'money' },
+        { key: 'remainingAmount', label: $localize`Remaining`, format: 'money' },
+        { key: 'status', label: $localize`Payment`, format: 'status' },
+      ],
+      empty: $localize`No payment yet.`,
+    },
+  ],
   actions: [
+    recurringPayment(false),
+    recurringPayment(true),
     {
       label: $localize`Deactivate`,
       icon: 'pause',

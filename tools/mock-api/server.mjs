@@ -271,6 +271,47 @@ function prepareDistribution({ body }) {
       })),
   });
 }
+const DAY_MS = 86_400_000;
+const MONTHS = { MONTHLY: 1, QUARTERLY: 3, YEARLY: 12 };
+/** The real API does this every day at 06:00, or when the occurrence is paid; here, only when it is paid. */
+function createOccurrence(series) {
+  const { startDate, endDate, nextDueDate, frequency } = series;
+  const iso = (time) => new Date(time).toISOString().slice(0, 10);
+  const dueDate = endDate ? iso(Date.parse(nextDueDate) + Date.parse(endDate) - Date.parse(startDate)) : null;
+  const expense = add('expenses', {
+    expenseNumber: number('EXP'),
+    recurringExpenseId: series.id,
+    ...pick(series, 'categoryId', 'description', 'amount'),
+    paidAmount: 0,
+    remainingAmount: series.amount,
+    expenseDate: nextDueDate,
+    dueDate,
+    status: dueDate && dueDate < today() ? 'OVERDUE' : 'PENDING',
+    ...pick({}, 'paymentMethod', 'paymentDate', 'notes', 'attachmentUrl'),
+    createdAt: now(),
+  });
+  const [year, month, day] = nextDueDate.split('-').map(Number);
+  const last = new Date(Date.UTC(year, month + MONTHS[frequency], 0)).getUTCDate();
+  series.nextDueDate = iso(Date.UTC(year, month - 1 + MONTHS[frequency], Math.min(day, last)));
+  return expense;
+}
+
+/** Neither the expense nor its bill can change once a payment is recorded. */
+function expectUnpaid(expense) {
+  if (['PAID', 'CANCELLED'].includes(expense.status) || expense.paidAmount > 0) {
+    throw conflict('INVALID_STATUS', 'Expense cannot be edited after a payment has been made');
+  }
+}
+const files = new Map();
+const attach =
+  (name, folder, check = () => undefined) =>
+  ({ params: [id], body: { file } }) => {
+    const row = find(name, id);
+    check(row);
+    const path = `files/${folder}/${id}/${randomUUID()}${extname(file.name)}`;
+    files.set(path, file);
+    return Object.assign(row, { attachmentUrl: BASE + path });
+  };
 const moveTo =
   (name, from, status, extra = () => ({})) =>
   (context) => {
@@ -302,6 +343,19 @@ function payExpense({ params: [id], body, user }) {
     recordCash('EXPENSE_PAYMENT', -paying, 'EXPENSE', expense.id, description, user);
   }
   return expense;
+}
+
+/** The date protects from paying the following occurrence when a request is repeated. */
+function payOccurrence({ params: [id, date], body, user }) {
+  required(body, 'paymentMethod');
+  const series = find('recurring-expenses', id);
+  if (!series.active || series.nextDueDate !== date) {
+    throw conflict(
+      'OCCURRENCE_NOT_AVAILABLE',
+      'This occurrence already has an expense, or the series is inactive',
+    );
+  }
+  return payExpense({ params: [createOccurrence(series).id], body, user });
 }
 
 /** As in the backend, cash counts only while a session is open, and always at the current time. */
@@ -562,7 +616,7 @@ const ROUTES = [
     'EXPENSE_CREATE',
     ({ params: [id], body }) => {
       const expense = find('expenses', id);
-      expectStatus(expense, 'PENDING');
+      expectUnpaid(expense);
       const changes = body.categoryId ? { ...body, categoryId: Number(body.categoryId) } : body;
       const fields = [
         'categoryId',
@@ -576,7 +630,10 @@ const ROUTES = [
       return Object.assign(update(expense, changes, fields), { remainingAmount: expense.amount });
     },
   ],
+  ['POST expenses/:id/attachment', 'EXPENSE_CREATE', attach('expenses', 'expenses', expectUnpaid)],
+  ['POST recurring-expenses/:id/attachment', 'EXPENSE_CREATE', attach('recurring-expenses', 'recurring')],
   ['POST expenses/:id/pay', 'EXPENSE_CREATE', payExpense],
+  ['POST recurring-expenses/:id/occurrences/:date/pay', 'EXPENSE_CREATE', payOccurrence],
   [
     'POST expenses/:id/cancel',
     'EXPENSE_CREATE',
@@ -840,7 +897,12 @@ const ROUTES = [
   ['GET settings', 'USER_MANAGE', () => db.settings],
 ].map(([route, permission, handle]) => {
   const [method, path] = route.split(' ');
-  return { method, permission, handle, pattern: new RegExp(`^${path.replaceAll(':id', '(\\d+)')}$`) };
+  return {
+    method,
+    permission,
+    handle,
+    pattern: new RegExp(`^${path.replaceAll(':id', '(\\d+)').replace(':date', '([\\d-]+)')}$`),
+  };
 });
 ROUTES.push({
   method: 'PUT',
@@ -849,6 +911,17 @@ ROUTES.push({
   handle({ params: [key], body }) {
     const setting = db.settings.find(({ settingKey }) => settingKey === key);
     return Object.assign(setting, { settingValue: body.value });
+  },
+});
+
+ROUTES.push({
+  method: 'GET',
+  permission: 'EXPENSE_READ',
+  pattern: /^(files\/\w+\/\d+\/[\w.-]+)$/,
+  handle({ params: [path] }) {
+    const file = files.get(path);
+    if (!file) throw new ApiError(404, null, null);
+    return file;
   },
 });
 
@@ -937,6 +1010,11 @@ async function serveStatic(pathname, response) {
 async function readBody(request) {
   const chunks = [];
   for await (const chunk of request) chunks.push(chunk);
+  const type = request.headers['content-type'] ?? '';
+  if (type.startsWith('multipart/form-data')) {
+    const form = new Response(Buffer.concat(chunks), { headers: { 'Content-Type': type } }).formData();
+    return Object.fromEntries(await form);
+  }
   return chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : {};
 }
 
@@ -949,6 +1027,10 @@ createServer(async (request, response) => {
       .end(body && JSON.stringify({ ...body, timestamp: now() }));
   try {
     const data = answer(request, pathname.slice(BASE.length), searchParams, await readBody(request));
+    if (data instanceof File) {
+      const headers = { 'Content-Type': 'application/octet-stream' };
+      return response.writeHead(200, headers).end(Buffer.from(await data.arrayBuffer()));
+    }
     return send(200, { success: true, data });
   } catch (error) {
     if (!(error instanceof ApiError)) {

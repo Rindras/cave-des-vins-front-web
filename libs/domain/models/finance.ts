@@ -8,6 +8,8 @@ import type {
 import type { BusinessDate, Identifiable, Money, UtcTimestamp } from './common';
 
 export interface Expense extends Identifiable {
+  /** Series that created it. Missing altogether while the backend does not send it. */
+  readonly recurringExpenseId?: string | null;
   readonly expenseNumber: string;
   readonly description: string;
   readonly categoryId: string;
@@ -32,6 +34,13 @@ export interface ExpenseCategory extends Identifiable {
   readonly active: boolean;
 }
 
+export interface UncreatedOccurrence {
+  readonly date: BusinessDate;
+  readonly dueDate?: BusinessDate;
+  /** `UPCOMING` when it has not begun: it can only be paid in advance. */
+  readonly status: 'UPCOMING' | 'PENDING' | 'OVERDUE';
+}
+
 export interface RecurringExpense extends Identifiable {
   readonly categoryId: string;
   readonly categoryName: string;
@@ -44,10 +53,27 @@ export interface RecurringExpense extends Identifiable {
   readonly endDate?: BusinessDate;
   /** Days between an occurrence and its payment deadline, the same for all of them. */
   readonly paymentDays?: number;
-  readonly nextDueDate?: BusinessDate;
-  readonly nextDeadline?: BusinessDate;
+  /** First occurrence after today that is not paid in advance. */
+  readonly nextDueDate: BusinessDate;
+  /** Payment deadline of the occurrence that has already begun. */
+  readonly currentDeadline?: BusinessDate;
+  /** Next occurrence whose expense does not exist yet. Paying it creates the expense. */
+  readonly uncreated?: UncreatedOccurrence;
   readonly attachmentUrl?: string;
   readonly active: boolean;
+  /** Expenses it created, most recent first. Only on the record's own page. */
+  readonly expenses?: readonly Expense[];
+}
+
+/** One occurrence of a recurring expense that remains to be paid. */
+export interface RecurringPayment extends Identifiable {
+  readonly description: string;
+  readonly expenseDate: BusinessDate;
+  readonly dueDate?: BusinessDate;
+  readonly remainingAmount: Money;
+  readonly status: ExpenseStatus | UncreatedOccurrence['status'];
+  /** The expense to pay, or the series when the expense does not exist yet. */
+  readonly source: { readonly expenseId: string } | { readonly seriesId: string };
 }
 
 export interface SalaryRecord extends Identifiable {

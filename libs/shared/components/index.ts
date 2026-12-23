@@ -11,3 +11,4 @@ export * from './stat-card.component';
 export * from './state-views.component';
 export * from './status-badge.component';
 export * from './sync-status.component';
+export * from './document-viewer.service';

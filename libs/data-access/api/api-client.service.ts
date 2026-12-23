@@ -1,6 +1,6 @@
 import { HttpClient, type HttpContext } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { API_MAX_PAGE_SIZE, API_MAX_ROWS, APP_CONFIG, AppError } from '@cave/core';
+import { API_MAX_PAGE_SIZE, API_MAX_ROWS, APP_CONFIG, AppError, FILE_TIMEOUT_MS } from '@cave/core';
 import { EMPTY, type Observable, defer, expand, map, reduce } from 'rxjs';
 
 /** One record as the backend describes it, after the wire format conversion. */
@@ -81,6 +81,16 @@ export class ApiClient {
     context?: HttpContext,
   ): Observable<T> {
     return this.http.request<T>(method, this.url(path), { body, context });
+  }
+
+  upload<T>(path: string, file: Blob, fileName: string): Observable<T> {
+    const body = new FormData();
+    body.append('file', file, fileName);
+    return this.http.post<T>(this.url(path), body, { timeout: FILE_TIMEOUT_MS });
+  }
+
+  download(path: string): Observable<Blob> {
+    return this.http.get(this.url(path), { responseType: 'blob', timeout: FILE_TIMEOUT_MS });
   }
 
   private url(path: string): string {

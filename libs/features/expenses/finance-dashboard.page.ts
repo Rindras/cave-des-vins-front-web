@@ -13,6 +13,7 @@ import {
   StatCardComponent,
 } from '@cave/shared';
 import { map } from 'rxjs';
+import { UnpaidRecurringComponent } from './unpaid-recurring.component';
 
 const INDICATORS: readonly { readonly key: keyof FinancialSummary; readonly label: string }[] = [
   { key: 'revenue', label: $localize`Revenue` },
@@ -34,6 +35,7 @@ const INDICATORS: readonly { readonly key: keyof FinancialSummary; readonly labe
     LoadingStateComponent,
     PageHeaderComponent,
     StatCardComponent,
+    UnpaidRecurringComponent,
   ],
   template: `
     <cdv-page-header heading="Finance" i18n-heading>
@@ -42,6 +44,7 @@ const INDICATORS: readonly { readonly key: keyof FinancialSummary; readonly labe
       <a matButton="filled" routerLink="expenses" i18n>Expenses</a>
     </cdv-page-header>
     <div class="stack">
+      <cdv-unpaid-recurring (paid)="summary.reload()" />
       <cdv-date-range-picker [(range)]="range" />
       @if (summary.error(); as message) {
         <cdv-error-state [message]="message" (retry)="summary.reload()" />

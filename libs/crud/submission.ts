@@ -38,6 +38,22 @@ export class Submission {
     }
   }
 
+  /** Same for a request that changes nothing: a lost connection leaves no doubt behind. */
+  async read<T>(request: () => Observable<T>): Promise<{ readonly value: T } | null> {
+    if (this.state()) {
+      return null;
+    }
+    this.state.set(true);
+    try {
+      return { value: await firstValueFrom(request()) };
+    } catch (error) {
+      this.snackBar.open(toAppError(error).message, $localize`Close`, { duration: 8_000 });
+      return null;
+    } finally {
+      this.state.set(false);
+    }
+  }
+
   private show({ kind, message, fieldErrors }: AppError, form?: FormGroup): void {
     const others: string[] = [];
     for (const [field, text] of Object.entries(fieldErrors)) {

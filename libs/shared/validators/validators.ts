@@ -11,9 +11,6 @@ export const notBlankValidator: ValidatorFn = ({ value }: AbstractControl): Vali
 export const isWebAddress = (value: unknown): value is string =>
   typeof value === 'string' && /^https?:\/\/\S+$/i.test(value.trim());
 
-export const webAddressValidator: ValidatorFn = ({ value }: AbstractControl): ValidationErrors | null =>
-  isEmpty(value) || isWebAddress(value) ? null : { webAddress: true };
-
 /** ISO dates compare correctly as text. */
 export function dateOrderValidator(startKey: string, endKey: string): ValidatorFn {
   return (group: AbstractControl): ValidationErrors | null => {
@@ -39,9 +36,6 @@ export function errorMessage(errors: ValidationErrors | null): string {
   }
   if (errors['email']) {
     return $localize`Enter a valid email address.`;
-  }
-  if (errors['webAddress']) {
-    return $localize`Enter an address starting with https://`;
   }
   if (errors['min']) {
     return $localize`The minimum is ${(errors['min'] as { min: number }).min}:min:.`;

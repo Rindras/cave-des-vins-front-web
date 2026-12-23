@@ -83,13 +83,23 @@ Compared with the backend's code and `README.md` on 2026-12-23:
   nowhere, without an error.
 - **Recurring expenses**: generated every day at 06:00, one occurrence at a time, until deactivated. `startDate` is the
   first occurrence. `endDate` is the payment deadline of that **first** occurrence, not the end of the series: the days
-  between the two are given to every generated expense. The frontend calculates the next deadline from them.
-- **Changes** (`PUT`): an expense while it is `PENDING`; for a recurring expense, only the description, the amount, the
-  payment deadline and the link. An overdue or partly paid expense is refused. Changes, payments and cancellations of
+  between the two are given to every generated expense. The frontend
+  calculates the current deadline and the next occurrence itself, because `nextDueDate` only moves at 06:00 or with a payment. It
+  shows `nextDueDate` when it is later, which means that occurrences are paid in advance.
+- **Changes** (`PUT`): an unpaid expense; for a recurring expense, only the description, the amount, the
+  payment deadline and the link. An expense is refused once a payment is recorded. Changes, payments and cancellations of
   expenses are in the audit log; those of recurring expenses are not.
-- **Attachments**: the frontend only handles the address of a document stored elsewhere (`attachmentUrl`). The backend
-  accepts files (`POST …/{id}/attachment`), but gives them the address `/files/expenses/{id}/{filename}` while
-  `FileController` only serves `/files/{subdirectory}/{filename}`: a stored file cannot be opened.
+- **Attachments**: `POST …/{id}/attachment` receives one file (`multipart/form-data`, 10 MB for the whole request) and
+  writes its address in `attachmentUrl`. `GET /files/{type}/{id}/{filename}` needs the token, so the frontend downloads
+  the file itself instead of linking to it. It sends photos and PDF files only, and still opens addresses of other sites
+  recorded earlier. The bill of an expense can no longer be added once a payment is recorded.
+- **Paying a recurring expense** pays the oldest unpaid expense it created. If there is none, it pays the occurrence of
+  `nextDueDate`, even before its date, with `POST /recurring-expenses/{id}/occurrences/{date}/pay` (same body as
+  `POST /expenses/{id}/pay`): the backend creates the expense, moves `nextDueDate` and pays in one transaction, so the
+  06:00 job does not create it again. Another date than `nextDueDate` is refused with `409`: a repeated request never
+  pays the following occurrence. **Not in the backend yet on 2026-12-23.** As `recurringExpenseId` is not in the answers,
+  that expense is recognized by its category, its description and the date of an occurrence: after changing one of them,
+  it is no longer found. As soon as `ExpenseResponse` contains `recurringExpenseId`, the frontend uses it instead.
 - **Missing in the answers**: `recurringExpenseId` and `createdBy`.
 
 ## Calculated by the frontend
@@ -99,7 +109,7 @@ sales, expenses and salary payments (`libs/domain/business-rules/finance.ts`).
 
 ## Not available, therefore absent from the application
 
-Product images and attachments, device management, notifications sent by the server, manager remuneration, PDF and Excel
+Product images, device management, notifications sent by the server, manager remuneration, PDF and Excel
 exports, listing the contributions of partners.
 
 ## Known limits of the backend

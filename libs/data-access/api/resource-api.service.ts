@@ -1,5 +1,5 @@
 import { Injectable, inject } from '@angular/core';
-import { APP_CONFIG, AppError } from '@cave/core';
+import { API_PATHS, APP_CONFIG, AppError } from '@cave/core';
 import type { DateRange, Identifiable, Page } from '@cave/domain';
 import { type Observable, combineLatest, defer, map, of, switchMap, take, tap } from 'rxjs';
 import { type DayOf, type ResourceAdapter, adapterFor, recordOf } from './adapters';
@@ -69,6 +69,16 @@ export class ResourceApiService {
 
   patch<T>(path: string, body: object = {}): Observable<T> {
     return this.send('PATCH', path, body);
+  }
+
+  upload<T>(path: string, file: Blob, fileName: string): Observable<T> {
+    return this.client.upload<T>(path, file, fileName);
+  }
+
+  /** `address` is the one the backend wrote in a record, such as `/api/v1/files/expenses/1/a.pdf`. */
+  download(address: string): Observable<Blob> {
+    const [, file] = address.split(`/${API_PATHS.files}/`);
+    return this.client.download(`${API_PATHS.files}/${file}`);
   }
 
   private send<T>(method: 'POST' | 'PUT' | 'PATCH', path: string, body: object): Observable<T> {

@@ -29,6 +29,14 @@ export function daysBetween(start: BusinessDate, end: BusinessDate): number {
   return Math.round((Date.parse(end) - Date.parse(start)) / DAY_MS);
 }
 
+/** Stays in the target month: one month after 31 January is the last day of February. */
+export function addMonths(date: BusinessDate, months: number): BusinessDate {
+  const [year, month, day] = date.split('-').map(Number);
+  const last = new Date(Date.UTC(year, month + months, 0));
+  last.setUTCDate(Math.min(day, last.getUTCDate()));
+  return last.toISOString().slice(0, 10);
+}
+
 /** First and last day of a `YYYY-MM` month. */
 export function monthRange(month: string): DateRange {
   const [year, number] = month.split('-').map(Number);

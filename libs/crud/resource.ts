@@ -7,15 +7,25 @@ export interface ResourceAction<T> {
   readonly label: string;
   readonly icon: string;
   readonly path: string;
+  /** Record the action applies to, when it is not this one. */
+  readonly target?: (row: T) => string;
   /** `POST` by default. */
   readonly method?: 'post' | 'put' | 'patch';
   /** Sent with the fields. */
   readonly body?: Readonly<Record<string, unknown>>;
   readonly permission: Permission;
   readonly visible?: (row: T) => boolean;
-  readonly confirm: string;
+  readonly confirm: string | ((row: T) => string);
   /** A function when they depend on the record, such as a maximum. */
   readonly fields?: readonly FieldDef[] | ((row: T) => readonly FieldDef[]);
+}
+
+/** One document kept with the record. It is sent to `{endpoint}/{id}/attachment`. */
+export interface ResourceDocument<T> {
+  /** Address of the current document. */
+  readonly current: (row: T) => string | undefined;
+  readonly permission: Permission;
+  readonly visible?: (row: T) => boolean;
 }
 
 /** Navigation to a dedicated screen, relative to the record's page. */
@@ -42,6 +52,8 @@ export interface RelatedList<T> {
   readonly columns: readonly ColumnDef<any>[];
   readonly path?: (row: T) => string;
   readonly rows?: (row: T) => readonly Identifiable[];
+  /** Said when there is no row. */
+  readonly empty?: string;
 }
 
 export interface ResourceForm<T> {
@@ -72,6 +84,7 @@ export interface ResourceDefinition<T extends Identifiable = Identifiable> {
   readonly related?: readonly RelatedList<T>[];
   readonly actions?: readonly ResourceAction<T>[];
   readonly links?: readonly ResourceLink<T>[];
+  readonly document?: ResourceDocument<T>;
   readonly heading?: (row: T) => string;
   /** Changes products or stock, which are then synchronized without waiting. */
   readonly affectsCatalogue?: boolean;

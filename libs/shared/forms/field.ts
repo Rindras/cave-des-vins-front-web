@@ -1,6 +1,6 @@
 import { FormControl, FormGroup, type ValidatorFn, Validators } from '@angular/forms';
 import type { Permission } from '@cave/domain';
-import { integerValidator, notBlankValidator, webAddressValidator } from '../validators';
+import { integerValidator, notBlankValidator } from '../validators';
 
 export interface Option {
   readonly value: string;
@@ -12,7 +12,6 @@ export type FieldType =
   | 'textarea'
   | 'email'
   | 'tel'
-  | 'url'
   | 'password'
   | 'number'
   | 'money'
@@ -55,7 +54,7 @@ export interface FieldDef {
 }
 
 const NUMERIC: readonly FieldType[] = ['number', 'money', 'percent'];
-const ERASABLE: readonly FieldType[] = ['text', 'textarea', 'tel', 'url', 'email'];
+const ERASABLE: readonly FieldType[] = ['text', 'textarea', 'tel', 'email'];
 
 export function buildForm(
   fields: readonly FieldDef[],
@@ -85,9 +84,6 @@ function validatorsFor(field: FieldDef): ValidatorFn[] {
   }
   if (field.type === 'email') {
     validators.push(Validators.email);
-  }
-  if (field.type === 'url') {
-    validators.push(webAddressValidator);
   }
   if (field.type === 'money' || field.type === 'number') {
     validators.push(integerValidator);

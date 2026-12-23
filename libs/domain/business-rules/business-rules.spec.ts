@@ -2,6 +2,7 @@ import {
   type Expense,
   type Partner,
   type PendingOperation,
+  type RecurringExpense,
   type Sale,
   type SalaryPayment,
   addProduct,
@@ -10,6 +11,9 @@ import {
   netSalary,
   presetRange,
   previewDistribution,
+  nextPayment,
+  oldestUnpaid,
+  recurringSchedule,
   projectStock,
   setDiscount,
   setQuantity,
@@ -19,6 +23,8 @@ import {
   summarizeFinances,
   summarizeInventory,
   toBusinessDate,
+  uncreatedOccurrence,
+  unpaidRecurring,
 } from '@cave/domain';
 import { aProduct } from '@cave/testing';
 
@@ -190,5 +196,78 @@ describe('financial summary', () => {
       salaries: 2_000,
       operatingResult: 3_501,
     });
+  });
+});
+
+describe('recurring expenses', () => {
+  const rent = { startDate: '2026-12-01', endDate: '2026-12-15', frequency: 'MONTHLY' };
+
+  it.each([
+    ['2026-11-20', '2026-12-15', '2026-12-01'],
+    ['2026-12-01', '2026-12-15', '2027-01-01'],
+    ['2026-12-23', '2026-12-15', '2027-01-01'],
+    ['2027-01-01', '2027-01-15', '2027-02-01'],
+  ])('on %s, asks to pay by %s and announces %s', (today, currentDeadline, nextDueDate) => {
+    expect(recurringSchedule(rent, today)).toEqual({ paymentDays: 14, currentDeadline, nextDueDate });
+  });
+
+  it('finds what remains to be paid, most urgent first', () => {
+    const series = (id: string, more: object = {}) =>
+      ({
+        ...rent,
+        id,
+        categoryId: '1',
+        description: 'Rent',
+        amount: 9,
+        paymentDays: 14,
+        ...more,
+      }) as RecurringExpense;
+    const expense = (id: string, expenseDate: string, more: object = {}) =>
+      ({
+        id,
+        expenseDate,
+        categoryId: '1',
+        description: 'Rent',
+        remainingAmount: 5,
+        status: 'PENDING',
+        ...more,
+      }) as Expense;
+    const ids = (all: readonly RecurringExpense[], expenses: readonly Expense[]) =>
+      unpaidRecurring(all, expenses).map(({ id }) => id);
+    const expenses = [
+      expense('february', '2027-02-01', { dueDate: '2027-02-15' }),
+      expense('january', '2027-01-01', { dueDate: '2027-01-15', status: 'OVERDUE' }),
+      expense('paid', '2026-12-01', { status: 'PAID' }),
+      expense('other day', '2027-01-02'),
+      expense('other category', '2027-01-01', { categoryId: '2' }),
+    ];
+    expect(ids([series('1')], expenses)).toEqual(['january', 'february']);
+    expect(oldestUnpaid(expenses.slice(0, 3))?.id).toBe('january');
+    // Not created by the backend yet: paid through the series.
+    const on = (today: string) => series('1', { uncreated: uncreatedOccurrence('2027-01-01', 14, today) });
+    const payment = { dueDate: '2027-01-15', remainingAmount: 9, source: { seriesId: '1' } };
+    expect(unpaidRecurring([on('2027-01-01')], [])).toMatchObject([{ ...payment, status: 'PENDING' }]);
+    expect(unpaidRecurring([on('2027-01-16')], [])).toMatchObject([{ ...payment, status: 'OVERDUE' }]);
+    // Before its date it is not due, but can be paid in advance, after the expenses that are due.
+    const early = on('2026-12-31');
+    expect(unpaidRecurring([early], [])).toEqual([]);
+    expect(nextPayment(early)).toMatchObject({ ...payment, status: 'UPCOMING' });
+    expect(nextPayment({ ...early, expenses })?.source).toEqual({ expenseId: 'january' });
+    expect(nextPayment(series('1'))).toBeUndefined();
+    // The link sent by the backend decides alone.
+    const linked = [
+      expense('mine', '2027-01-02', { recurringExpenseId: '1', description: 'Renamed' }),
+      expense('manual', '2027-01-01', { recurringExpenseId: null }),
+    ];
+    expect(ids([series('1')], linked)).toEqual(['mine']);
+  });
+
+  it('follows the frequency, short months and a missing deadline', () => {
+    const next = (startDate: string, frequency: string, today: string) =>
+      recurringSchedule({ startDate, frequency }, today);
+    expect(next('2026-12-01', 'QUARTERLY', '2026-12-23')).toEqual({ nextDueDate: '2027-03-01' });
+    expect(next('2026-12-01', 'YEARLY', '2026-12-23').nextDueDate).toBe('2027-12-01');
+    expect(next('2027-01-31', 'MONTHLY', '2027-02-10').nextDueDate).toBe('2027-02-28');
+    expect(next('2027-01-31', 'MONTHLY', '2027-03-10').nextDueDate).toBe('2027-03-28');
   });
 });

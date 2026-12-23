@@ -177,6 +177,17 @@ describe('authentication', () => {
       expect(await results).toEqual(['ok', 'ok']);
     });
 
+    it('renews the token for a file too, whose empty answer is not empty for the browser', async () => {
+      await login();
+      const file = firstValueFrom(
+        TestBed.inject(HttpClient).get('/api/v1/files/x', { responseType: 'blob' }),
+      );
+      http.expectOne('/api/v1/files/x').flush(new Blob(), expired);
+      (await next(`${API}/refresh`)).flush(tokens('two'));
+      (await next('/api/v1/files/x')).flush(new Blob(['abc']));
+      expect((await file).size).toBe(3);
+    });
+
     it('does not loop when the new token is refused as well', async () => {
       await login();
       const result = expect(get()).rejects.toMatchObject({ kind: 'authentication' });

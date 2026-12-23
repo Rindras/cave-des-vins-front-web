@@ -15,6 +15,7 @@ export const API_PATHS = {
   suppliers: 'suppliers',
   purchases: 'purchases',
   employees: 'employees',
+  files: 'files',
   expenses: 'expenses',
   expenseCategories: 'expense-categories',
   recurringExpenses: 'recurring-expenses',
@@ -46,6 +47,8 @@ export const METADATA_KEYS = {
 
 /** Without a limit, a server that accepts connections but never answers would block the app. */
 export const REQUEST_TIMEOUT_MS = 60_000;
+/** Longer: a photo can take minutes on a slow connection. */
+export const FILE_TIMEOUT_MS = 300_000;
 /** Shorter: starting the app and falling back to offline sign-in both wait for these requests. */
 export const AUTH_TIMEOUT_MS = 10_000;
 

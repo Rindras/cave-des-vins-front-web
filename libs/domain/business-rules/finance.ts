@@ -1,16 +1,22 @@
 import type {
+  BusinessDate,
   DateRange,
   Expense,
   FinancialSummary,
   Money,
   Partner,
   PartnerShare,
+  RecurringExpense,
+  RecurringPayment,
   Sale,
   SalaryPayment,
+  UncreatedOccurrence,
 } from '../models';
+import { addDays, addMonths, daysBetween } from './dates';
 import { BASIS_POINTS, assertMoney, multiplyMoney, shareOf, sumMoney } from './money';
 
 export const DEFAULT_REINVESTMENT_BPS = 2_500;
+const MONTHS_BETWEEN: Readonly<Record<string, number>> = { MONTHLY: 1, QUARTERLY: 3, YEARLY: 12 };
 
 export function netSalary(base: Money, bonuses: Money, deductions: Money): Money {
   return sumMoney([base, bonuses, -deductions]);
@@ -60,6 +66,116 @@ export function summarizeFinances(records: FinancialRecords, range: DateRange): 
     salaries,
     operatingResult: revenue - costOfGoodsSold - totalExpenses - salaries,
   };
+}
+
+export interface RecurringSchedule {
+  readonly paymentDays?: number;
+  readonly nextDueDate: BusinessDate;
+  readonly currentDeadline?: BusinessDate;
+}
+
+/**
+ * Where a series stands today: the first occurrence still to come, and the payment deadline of the
+ * one that has already begun (of the first one, before the series begins). `endDate` is the deadline
+ * of the first occurrence; the others get as many days.
+ */
+export function recurringSchedule(
+  { startDate, endDate, frequency }: Pick<RecurringExpense, 'startDate' | 'endDate' | 'frequency'>,
+  today: BusinessDate,
+): RecurringSchedule {
+  const months = MONTHS_BETWEEN[frequency] ?? 1;
+  let current = startDate;
+  let nextDueDate = startDate;
+  // One step at a time, like the backend: after a short month, the day stays the shorter one.
+  while (nextDueDate <= today) {
+    current = nextDueDate;
+    nextDueDate = addMonths(current, months);
+  }
+  if (!endDate) {
+    return { nextDueDate };
+  }
+  const paymentDays = daysBetween(startDate, endDate);
+  return { nextDueDate, paymentDays, currentDeadline: addDays(current, paymentDays) };
+}
+
+/**
+ * Whether a series created this expense. Without the link itself, an expense of the same category
+ * and description, on the day of an occurrence, is taken as one of the series.
+ */
+export function isCreatedBy(series: RecurringExpense, expense: Expense): boolean {
+  if (expense.recurringExpenseId !== undefined) {
+    return expense.recurringExpenseId === series.id;
+  }
+  if (expense.categoryId !== series.categoryId || expense.description !== series.description) {
+    return false;
+  }
+  let date = series.startDate;
+  while (date < expense.expenseDate) {
+    date = addMonths(date, MONTHS_BETWEEN[series.frequency] ?? 1);
+  }
+  return date === expense.expenseDate;
+}
+
+export const isUnpaid = ({ status }: Expense): boolean => status !== 'PAID' && status !== 'CANCELLED';
+
+/** The one to pay first. */
+export function oldestUnpaid(expenses: readonly Expense[] = []): Expense | undefined {
+  return expenses
+    .filter(isUnpaid)
+    .reduce<Expense | undefined>(
+      (oldest, expense) => (oldest && oldest.expenseDate <= expense.expenseDate ? oldest : expense),
+      undefined,
+    );
+}
+
+/** The next occurrence whose expense does not exist yet, `date` being the one the backend stores. */
+export function uncreatedOccurrence(
+  date: BusinessDate,
+  paymentDays: number | undefined,
+  today: BusinessDate,
+): UncreatedOccurrence {
+  const dueDate = paymentDays === undefined ? undefined : addDays(date, paymentDays);
+  const begun = dueDate !== undefined && dueDate < today ? 'OVERDUE' : 'PENDING';
+  return { date, dueDate, status: date > today ? 'UPCOMING' : begun };
+}
+
+const expensePayment = (expense: Expense): RecurringPayment => ({
+  ...expense,
+  source: { expenseId: expense.id },
+});
+
+const uncreatedPayments = ({ id, description, amount, uncreated }: RecurringExpense): RecurringPayment[] =>
+  uncreated
+    ? [
+        {
+          id: `uncreated-${id}`,
+          description,
+          expenseDate: uncreated.date,
+          dueDate: uncreated.dueDate,
+          remainingAmount: amount,
+          status: uncreated.status,
+          source: { seriesId: id },
+        },
+      ]
+    : [];
+
+/** What to pay first for one series: its oldest unpaid expense, otherwise its next occurrence. */
+export function nextPayment(series: RecurringExpense): RecurringPayment | undefined {
+  const oldest = oldestUnpaid(series.expenses);
+  return oldest ? expensePayment(oldest) : uncreatedPayments(series)[0];
+}
+
+/** Most urgent first. A deactivated series creates nothing more, but what it created is still due. */
+export function unpaidRecurring(
+  series: readonly RecurringExpense[],
+  expenses: readonly Expense[],
+): readonly RecurringPayment[] {
+  const created = expenses
+    .filter((expense) => isUnpaid(expense) && series.some((item) => isCreatedBy(item, expense)))
+    .map(expensePayment);
+  const begun = series.flatMap(uncreatedPayments).filter(({ status }) => status !== 'UPCOMING');
+  const urgency = ({ dueDate, expenseDate }: RecurringPayment) => dueDate ?? expenseDate;
+  return [...created, ...begun].sort((a, b) => urgency(a).localeCompare(urgency(b)));
 }
 
 export interface DistributionPreview {

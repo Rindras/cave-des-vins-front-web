@@ -54,17 +54,18 @@ test('records an expense and its payment', async ({ page }) => {
   await expect(page.getByText(description)).toBeVisible();
   await page.getByRole('link', { name: 'Edit' }).click();
   await page.getByLabel('Amount').fill('90000');
-  await page.getByLabel('Link to the bill').fill('javascript:alert(1)');
-  await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByText('Enter an address starting with https://')).toBeVisible();
-  await page.getByLabel('Link to the bill').fill('https://example.com/bill.pdf');
   await page.getByRole('button', { name: 'Save' }).click();
   const remaining = page.locator('dl > div', { hasText: 'Remaining' });
   await expect(remaining).toContainText(/90\s000 Ar/);
-  await expect(page.getByRole('link', { name: 'Open the document' })).toHaveAttribute(
-    'href',
-    'https://example.com/bill.pdf',
-  );
+  const bill = page.getByLabel('Bill or receipt');
+  await bill.setInputFiles({ name: 'page.html', mimeType: 'text/html', buffer: Buffer.from('<p>') });
+  await expect(page.getByText('Choose a photo (JPG, PNG, WebP) or a PDF.')).toBeVisible();
+  await bill.setInputFiles('apps/web/public/icons/icon-192.png');
+  await page.getByRole('button', { name: 'Open the document' }).click();
+  const photo = page.getByRole('dialog').getByRole('img');
+  await expect.poll(() => photo.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(192);
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByRole('button', { name: 'Replace the bill' })).toBeVisible();
   await page.getByRole('button', { name: 'Record payment' }).click();
   const dialog = page.getByRole('dialog');
   await choose(page, 'Payment method', 'Mobile money');
@@ -75,6 +76,7 @@ test('records an expense and its payment', async ({ page }) => {
   await dialog.getByRole('button', { name: 'Record payment' }).click();
   await expect(page.getByText('Partly paid', { exact: true })).toBeVisible();
   await expect(remaining).toContainText(/60\s000 Ar/);
+  await expect(page.getByRole('button', { name: 'Replace the bill' })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Edit' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Record payment' }).click();
   await choose(page, 'Payment method', 'Mobile money');
@@ -97,6 +99,14 @@ test('changes a recurring expense', async ({ page }) => {
   await page.getByRole('textbox', { name: 'First payment deadline' }).fill('15/01/2030');
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.locator('dl > div', { hasText: 'Days to pay' })).toContainText('14');
+  const bill = { name: 'Facture.PDF', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') };
+  await page.getByLabel('Bill or receipt').setInputFiles(bill);
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Open the document' }).click();
+  expect((await download).suggestedFilename()).toBe(`${description}.pdf`);
+  await page.getByLabel('Bill or receipt').setInputFiles(bill);
+  await page.getByRole('dialog').getByRole('button', { name: 'Replace' }).click();
+  await expect(page.getByText('Saved')).toBeVisible();
   await page.getByRole('link', { name: 'Edit' }).click();
   await expect(page.getByRole('textbox', { name: 'First occurrence' })).toBeDisabled();
   await page.getByLabel('Amount').fill('60000');
@@ -108,6 +118,42 @@ test('changes a recurring expense', async ({ page }) => {
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByText(/60\s000 Ar/)).toBeVisible();
   await expect(page.locator('dl > div', { hasText: 'Pay by' })).toContainText('11/01/2030');
+});
+
+test('pays a recurring expense from its page and from the finance page', async ({ page }) => {
+  const description = unique('Rent');
+  const today = new Date().toLocaleDateString('en-GB', { timeZone: 'Indian/Antananarivo' });
+  await openAs(page, 'manager', '/finance/recurring/new');
+  await page.getByLabel('Description').fill(description);
+  await choose(page, 'Category', 'Water');
+  await page.getByLabel('Amount').fill('50000');
+  await choose(page, 'Frequency', 'Monthly');
+  await page.getByRole('textbox', { name: 'First occurrence' }).fill(today);
+  await page.getByRole('textbox', { name: 'First payment deadline' }).fill(today);
+  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Mark as paid' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText(`Expense of ${today}.`)).toBeVisible();
+  await dialog.getByLabel('Amount paid').fill('20000');
+  await choose(page, 'Payment method', 'Mobile money');
+  await dialog.getByRole('button', { name: 'Mark as paid' }).click();
+  await expect(page.getByText('Partly paid', { exact: true })).toBeVisible();
+
+  await page.getByRole('link', { name: 'Finance' }).click();
+  const row = page.getByRole('row', { name: description });
+  await expect(row).toContainText(/30\s000 Ar/);
+  await row.getByRole('button', { name: 'Mark as paid' }).click();
+  await choose(page, 'Payment method', 'Mobile money');
+  await dialog.getByRole('button', { name: 'Mark as paid' }).click();
+  await expect(row).toHaveCount(0);
+
+  await page.getByRole('link', { name: 'Recurring expenses' }).click();
+  await page.getByRole('row', { name: description }).click();
+  await page.getByRole('button', { name: 'Pay in advance' }).click();
+  await expect(dialog.getByText(`Expense of ${today}.`)).toHaveCount(0);
+  await choose(page, 'Payment method', 'Mobile money');
+  await dialog.getByRole('button', { name: 'Pay in advance' }).click();
+  await expect(page.getByRole('table').getByText('Paid', { exact: true })).toHaveCount(2);
 });
 
 test('pays a salary', async ({ page }) => {

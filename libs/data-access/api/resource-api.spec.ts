@@ -69,31 +69,49 @@ describe('ResourceApiService', () => {
 
   it('sends the day of a payment as a date-time', async () => {
     vi.useFakeTimers({ now: new Date('2026-03-10T22:00:00Z'), toFake: ['Date'] }); // The 11th in the shop.
-    const pay = async (paymentDate: string | null) => {
-      const sent = firstValueFrom(api.post('expenses/1/pay', { paymentMethod: 'CASH', paymentDate }));
-      const request = await next('expenses/1/pay');
+    const occurrence = 'recurring-expenses/1/occurrences/2026-04-01/pay';
+    const pay = async (paymentDate: string | null, path = 'expenses/1/pay') => {
+      const sent = firstValueFrom(api.post(path, { paymentMethod: 'CASH', paymentDate }));
+      const request = await next(path);
       request.flush({});
       await sent;
       return request.request.body as unknown;
     };
     expect(await pay('2026-03-02')).toEqual({ paymentMethod: 'CASH', paymentDate: '2026-03-02T12:00:00' });
+    expect(await pay('2026-03-02', occurrence)).toMatchObject({ paymentDate: '2026-03-02T12:00:00' });
     expect(await pay('2026-03-11')).toEqual({ paymentMethod: 'CASH' });
     expect(await pay(null)).toEqual({ paymentMethod: 'CASH' });
     vi.useRealTimers();
   });
 
-  it('gives every occurrence of a recurring expense the same time to pay', async () => {
+  it('places a recurring expense in time by the day of the shop', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-31T22:00:00Z'), toFake: ['Date'] }); // 1 January in the shop.
     const result = firstValueFrom(api.all<RecurringExpense>('recurring-expenses'));
-    const terms = { startDate: '2026-01-01', endDate: '2026-01-15', nextDueDate: '2026-02-20' };
+    const terms = { startDate: '2026-12-01', endDate: '2026-12-15', frequency: 'MONTHLY' };
+    (await next('recurring-expenses')).flush(pageOf([{ id: 1, ...terms, nextDueDate: '2026-12-15' }]));
+    expect(await result).toMatchObject([
+      { paymentDays: 14, currentDeadline: '2027-01-15', nextDueDate: '2027-02-01' },
+    ]);
+    const paidInAdvance = firstValueFrom(api.all<RecurringExpense>('recurring-expenses'));
     (await next('recurring-expenses')).flush(
-      pageOf([
-        { id: 1, ...terms },
-        { id: 2, ...terms, endDate: null },
-      ]),
+      pageOf([{ id: 1, ...terms, nextDueDate: '2027-03-01', active: true }]),
     );
-    const [limited, unlimited] = await result;
-    expect(limited).toMatchObject({ paymentDays: 14, nextDeadline: '2026-03-06' });
-    expect(unlimited.nextDeadline).toBeUndefined();
+    expect(await paidInAdvance).toMatchObject([
+      { nextDueDate: '2027-03-01', uncreated: { date: '2027-03-01', status: 'UPCOMING' } },
+    ]);
+    vi.useRealTimers();
+  });
+
+  it('sends a document, then reads it from the address the backend gave', async () => {
+    const sent = firstValueFrom(api.upload('expenses/1/attachment', new Blob(['abc']), 'document.pdf'));
+    const request = await next('expenses/1/attachment');
+    const file = (request.request.body as FormData).get('file') as File;
+    expect([file.name, file.size]).toEqual(['document.pdf', 3]);
+    request.flush({});
+    await sent;
+    const read = firstValueFrom(api.download('/api/v1/files/expenses/1/a.pdf'));
+    (await next('files/expenses/1/a.pdf')).flush(new Blob(['abcd']));
+    expect((await read).size).toBe(4);
   });
 
   it('adds the payments to a single sale', async () => {

@@ -52,10 +52,14 @@ const DEFAULT_MESSAGES: Record<AppErrorKind, string> = {
   synchronization: $localize`Some work could not be synchronized. It is still saved on this device.`,
 };
 
+/** The answer to a file request is a `Blob`, even when there is nothing in it. */
+const isEmptyBody = (body: unknown): boolean => !body || (body instanceof Blob && body.size === 0);
+
 /** The backend refuses a missing or expired token with an empty 403; a real refusal has a body. */
 export function isSessionRefusal(error: unknown): error is HttpErrorResponse {
   return (
-    error instanceof HttpErrorResponse && (error.status === 401 || (error.status === 403 && !error.error))
+    error instanceof HttpErrorResponse &&
+    (error.status === 401 || (error.status === 403 && isEmptyBody(error.error)))
   );
 }
 
@@ -74,7 +78,7 @@ function kindOf(status: number, body: unknown): AppErrorKind {
     case 401:
       return 'authentication';
     case 403:
-      return body ? 'authorization' : 'authentication';
+      return isEmptyBody(body) ? 'authentication' : 'authorization';
     case 404:
       return 'not-found';
     case 409:
