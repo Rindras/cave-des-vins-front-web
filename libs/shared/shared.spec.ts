@@ -46,7 +46,7 @@ describe('shared', () => {
       { from: new FormControl('2026-02-01'), to: new FormControl('2026-01-01') },
       dateOrderValidator('from', 'to'),
     );
-    expect(group.errors).toEqual({ dateOrder: true });
+    expect(group.errors).toEqual({ dateOrder: { startKey: 'from', endKey: 'to' } });
   });
 
   it('reads and writes calendar dates without a timezone', () => {

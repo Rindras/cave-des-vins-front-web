@@ -1,4 +1,4 @@
-import { stockStatus, type Product } from '@cave/domain';
+import { type Product, addDays, daysBetween, stockStatus } from '@cave/domain';
 import { type Observable, from, map, mergeMap, reduce } from 'rxjs';
 import { API_PATHS } from '@cave/core';
 import type { ApiClient, ApiRow } from './api-client.service';
@@ -63,9 +63,16 @@ const INVENTORY_STATUSES: Readonly<Record<string, string>> = {
   COMPLETED: 'VALIDATED',
 };
 
-/** The backend knows the status OVERDUE but never sets it. */
-function expenseStatus({ status, dueDate }: ApiRow, today = ''): unknown {
-  return status === 'PENDING' && typeof dueDate === 'string' && dueDate < today ? 'OVERDUE' : status;
+/** `endDate` is the payment deadline of the first occurrence; the next ones get as many days. */
+function paymentTerms({ startDate, endDate, nextDueDate }: ApiRow): Fields {
+  if (typeof startDate !== 'string' || typeof endDate !== 'string') {
+    return {};
+  }
+  const paymentDays = daysBetween(startDate, endDate);
+  return {
+    paymentDays,
+    nextDeadline: typeof nextDueDate === 'string' ? addDays(nextDueDate, paymentDays) : undefined,
+  };
 }
 
 const MOVEMENTS: ResourceAdapter = {
@@ -206,11 +213,12 @@ export const ADAPTERS: Readonly<Record<string, ResourceAdapter>> = {
     dateKey: 'expenseDate',
     serverSort: 'expenseDate,desc',
     serverDate: 'expenseDate',
-    read: (row, name, day) => ({
+    read: (row, name) => ({
       ...row,
       amount: amount(row['amount']),
+      paidAmount: amount(row['paidAmount']) ?? 0,
+      remainingAmount: amount(row['remainingAmount']) ?? 0,
       categoryName: name('expenseCategory', row['categoryId']),
-      status: expenseStatus(row, day(new Date().toISOString())),
     }),
   },
   [`${P.expenses}/:id/pay`]: {
@@ -226,6 +234,7 @@ export const ADAPTERS: Readonly<Record<string, ResourceAdapter>> = {
     listOnly: true,
     read: (row, name) => ({
       ...row,
+      ...paymentTerms(row),
       amount: amount(row['amount']),
       categoryName: name('expenseCategory', row['categoryId']),
     }),

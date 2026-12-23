@@ -116,7 +116,11 @@ export class ResourceDetailsPage {
   }
 
   protected async runAction(action: ResourceAction<Identifiable>): Promise<void> {
-    const fields = action.fields ?? [];
+    const record = this.record();
+    if (!record) {
+      return;
+    }
+    const fields = (typeof action.fields === 'function' ? action.fields(record) : action.fields) ?? [];
     const options = await this.references.optionsFor(fields).catch(() => ({}));
     const answer = await this.confirm.ask({
       title: action.label,

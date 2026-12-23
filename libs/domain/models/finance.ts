@@ -13,6 +13,8 @@ export interface Expense extends Identifiable {
   readonly categoryId: string;
   readonly categoryName: string;
   readonly amount: Money;
+  readonly paidAmount: Money;
+  readonly remainingAmount: Money;
   readonly expenseDate: BusinessDate;
   readonly dueDate?: BusinessDate;
   readonly paymentMethod?: PaymentMethod;
@@ -36,9 +38,14 @@ export interface RecurringExpense extends Identifiable {
   readonly description: string;
   readonly amount: Money;
   readonly frequency: string;
+  /** First occurrence. The series then goes on until it is deactivated. */
   readonly startDate: BusinessDate;
+  /** Payment deadline of the first occurrence, not the end of the series. */
   readonly endDate?: BusinessDate;
+  /** Days between an occurrence and its payment deadline, the same for all of them. */
+  readonly paymentDays?: number;
   readonly nextDueDate?: BusinessDate;
+  readonly nextDeadline?: BusinessDate;
   readonly attachmentUrl?: string;
   readonly active: boolean;
 }

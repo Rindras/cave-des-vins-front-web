@@ -47,6 +47,8 @@ export interface FieldDef {
   readonly defaultValue?: unknown;
   readonly createOnly?: boolean;
   readonly updateOnly?: boolean;
+  /** Shown when a record is edited, but cannot be changed any more. */
+  readonly fixedAfterCreation?: boolean;
   /** Unique in the database, where several records cannot all be empty: it cannot be erased. */
   readonly unique?: boolean;
   readonly permission?: Permission;

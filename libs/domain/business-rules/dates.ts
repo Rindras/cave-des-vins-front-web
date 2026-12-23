@@ -19,6 +19,16 @@ export function displayDate(date: string): string {
   return date.slice(0, 10).split('-').reverse().join('/');
 }
 
+const DAY_MS = 86_400_000;
+
+export function addDays(date: BusinessDate, days: number): BusinessDate {
+  return new Date(Date.parse(date) + days * DAY_MS).toISOString().slice(0, 10);
+}
+
+export function daysBetween(start: BusinessDate, end: BusinessDate): number {
+  return Math.round((Date.parse(end) - Date.parse(start)) / DAY_MS);
+}
+
 /** First and last day of a `YYYY-MM` month. */
 export function monthRange(month: string): DateRange {
   const [year, number] = month.split('-').map(Number);

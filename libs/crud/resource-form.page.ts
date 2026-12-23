@@ -85,18 +85,28 @@ export class ResourceFormPage {
       ]);
       this.options.set(options);
       this.original = { ...record };
-      this.form.set(buildForm(this.fields(), this.original, form?.validators));
+      const group = buildForm(this.fields(), this.original, form?.validators);
+      if (id) {
+        this.fields()
+          .filter(({ fixedAfterCreation }) => fixedAfterCreation)
+          .forEach(({ key }) => group.get(key)?.disable());
+      }
+      this.form.set(group);
     } catch (error) {
       this.error.set(toAppError(error).message);
     }
   }
 
   protected formError(form: FormGroup): string {
-    return form.touched && form.errors?.['dateOrder']
-      ? $localize`The end date must not be before the start date.`
-      : form.touched
-        ? errorMessage(form.errors)
-        : '';
+    if (!form.touched) {
+      return '';
+    }
+    const order = form.errors?.['dateOrder'] as { startKey: string; endKey: string } | undefined;
+    if (!order) {
+      return errorMessage(form.errors);
+    }
+    const label = (key: string) => this.fields().find((field) => field.key === key)?.label ?? key;
+    return $localize`“${label(order.endKey)}:end:” must not be before “${label(order.startKey)}:start:”.`;
   }
 
   protected async save(form: FormGroup): Promise<void> {

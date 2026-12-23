@@ -56,7 +56,7 @@ export function summarizeFinances(records: FinancialRecords, range: DateRange): 
     costOfGoodsSold,
     grossMargin: revenue - costOfGoodsSold,
     expenses: totalExpenses,
-    unpaidExpenses: sumMoney(expenses.filter(({ status }) => status !== 'PAID').map(({ amount }) => amount)),
+    unpaidExpenses: sumMoney(expenses.map(({ remainingAmount }) => remainingAmount)),
     salaries,
     operatingResult: revenue - costOfGoodsSold - totalExpenses - salaries,
   };

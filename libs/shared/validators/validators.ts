@@ -19,7 +19,7 @@ export function dateOrderValidator(startKey: string, endKey: string): ValidatorF
   return (group: AbstractControl): ValidationErrors | null => {
     const start = group.get(startKey)?.value as string | null;
     const end = group.get(endKey)?.value as string | null;
-    return start && end && end < start ? { dateOrder: true } : null;
+    return start && end && end < start ? { dateOrder: { startKey, endKey } } : null;
   };
 }
 

@@ -14,7 +14,8 @@ export interface ResourceAction<T> {
   readonly permission: Permission;
   readonly visible?: (row: T) => boolean;
   readonly confirm: string;
-  readonly fields?: readonly FieldDef[];
+  /** A function when they depend on the record, such as a maximum. */
+  readonly fields?: readonly FieldDef[] | ((row: T) => readonly FieldDef[]);
 }
 
 /** Navigation to a dedicated screen, relative to the record's page. */

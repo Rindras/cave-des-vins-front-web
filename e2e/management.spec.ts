@@ -59,11 +59,23 @@ test('records an expense and its payment', async ({ page }) => {
   await expect(page.getByText('Enter an address starting with https://')).toBeVisible();
   await page.getByLabel('Link to the bill').fill('https://example.com/bill.pdf');
   await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByText(/90\s000 Ar/)).toBeVisible();
+  const remaining = page.locator('dl > div', { hasText: 'Remaining' });
+  await expect(remaining).toContainText(/90\s000 Ar/);
   await expect(page.getByRole('link', { name: 'Open the document' })).toHaveAttribute(
     'href',
     'https://example.com/bill.pdf',
   );
+  await page.getByRole('button', { name: 'Record payment' }).click();
+  const dialog = page.getByRole('dialog');
+  await choose(page, 'Payment method', 'Mobile money');
+  await dialog.getByLabel('Amount paid').fill('90001');
+  await dialog.getByRole('button', { name: 'Record payment' }).click();
+  await expect(dialog.getByText('The maximum is 90000.')).toBeVisible();
+  await dialog.getByLabel('Amount paid').fill('30000');
+  await dialog.getByRole('button', { name: 'Record payment' }).click();
+  await expect(page.getByText('Partly paid', { exact: true })).toBeVisible();
+  await expect(remaining).toContainText(/60\s000 Ar/);
+  await expect(page.getByRole('link', { name: 'Edit' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Record payment' }).click();
   await choose(page, 'Payment method', 'Mobile money');
   await page.getByRole('textbox', { name: 'Payment date' }).fill('02/03/2026');
@@ -81,15 +93,21 @@ test('changes a recurring expense', async ({ page }) => {
   await choose(page, 'Category', 'Water');
   await page.getByLabel('Amount').fill('50000');
   await choose(page, 'Frequency', 'Monthly');
-  await page.getByRole('textbox', { name: 'Start date' }).fill('01/01/2030');
+  await page.getByRole('textbox', { name: 'First occurrence' }).fill('01/01/2030');
+  await page.getByRole('textbox', { name: 'First payment deadline' }).fill('15/01/2030');
   await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.locator('dl > div', { hasText: 'Days to pay' })).toContainText('14');
   await page.getByRole('link', { name: 'Edit' }).click();
-  await expect(page.getByRole('textbox', { name: 'Start date' })).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: 'First occurrence' })).toBeDisabled();
   await page.getByLabel('Amount').fill('60000');
-  await page.getByRole('textbox', { name: 'End date' }).fill('31/12/2030');
+  const deadline = page.getByRole('textbox', { name: 'First payment deadline' });
+  await deadline.fill('31/12/2029');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('alert')).toContainText('must not be before “First occurrence”');
+  await deadline.fill('11/01/2030');
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByText(/60\s000 Ar/)).toBeVisible();
-  await expect(page.getByText('31/12/2030')).toBeVisible();
+  await expect(page.locator('dl > div', { hasText: 'Pay by' })).toContainText('11/01/2030');
 });
 
 test('pays a salary', async ({ page }) => {
@@ -117,7 +135,7 @@ test('opens and closes a cash session', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Close session' })).toBeVisible();
   const session = new URL(page.url()).pathname;
 
-  // An overdue expense paid in cash comes out of the open session.
+  // An expense paid in cash comes out of the open session.
   await openAs(page, 'manager', '/finance/expenses/new');
   await page.getByLabel('Description').fill('Late invoice');
   await choose(page, 'Category', 'Water');
@@ -125,7 +143,6 @@ test('opens and closes a cash session', async ({ page }) => {
   await page.getByRole('textbox', { name: 'Expense date' }).fill('01/03/2026');
   await page.getByRole('textbox', { name: 'Due date' }).fill('05/03/2026');
   await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByText('Overdue', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Record payment' }).click();
   await choose(page, 'Payment method', 'Cash');
   await page.getByRole('dialog').getByRole('button', { name: 'Record payment' }).click();

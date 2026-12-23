@@ -159,8 +159,8 @@ describe('financial summary', () => {
       items: [{ quantity: 2, unitCost }],
       ...changes,
     }) as unknown as Sale;
-  const expense = (amount: number, status: string) =>
-    ({ amount, status, expenseDate: '2026-03-05' }) as unknown as Expense;
+  const expense = (amount: number, status: string, remainingAmount = 0) =>
+    ({ amount, remainingAmount, status, expenseDate: '2026-03-05' }) as unknown as Expense;
   const salary = (netAmount: number, status: string, paymentDate?: string) =>
     ({ netAmount, status, paymentDate }) as unknown as SalaryPayment;
 
@@ -172,7 +172,11 @@ describe('financial summary', () => {
         sale(9_999, 1, { status: 'CANCELLED' }),
         sale(9_999, 1, { businessDate: '2026-04-01' }),
       ],
-      expenses: [expense(1_000, 'PAID'), expense(500, 'PENDING'), expense(9_999, 'CANCELLED')],
+      expenses: [
+        expense(1_000, 'PAID'),
+        expense(500, 'PARTIALLY_PAID', 300),
+        expense(9_999, 'CANCELLED', 9_999),
+      ],
       salaryPayments: [salary(2_000, 'PAID', '2026-03-31'), salary(9_999, 'PENDING')],
     };
     expect(summarizeFinances(records, { from: '2026-03-01', to: '2026-03-31' })).toEqual({
@@ -182,7 +186,7 @@ describe('financial summary', () => {
       costOfGoodsSold: 8_000,
       grossMargin: 7_001,
       expenses: 1_500,
-      unpaidExpenses: 500,
+      unpaidExpenses: 300,
       salaries: 2_000,
       operatingResult: 3_501,
     });

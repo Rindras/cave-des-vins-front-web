@@ -73,18 +73,24 @@ since the last run (`catalogue-api.service.ts`).
 
 ## Expenses
 
-Compared with section 11 of the backend's `requirements.txt` on 2026-12-22:
+Compared with the backend's code and `README.md` on 2026-12-23:
 
-- **Overdue**: the backend never sets `OVERDUE`. The frontend shows it for a pending expense whose due date has passed.
+- **Overdue**: set by the backend every day at 06:05, for pending and partly paid expenses past their due date.
+- **Partial payments**: `amount` is optional when paying. Without it, everything that remains is paid; a larger amount is
+  reduced to what remains. `paidAmount` and `remainingAmount` are always in the answers.
 - **Payment**: `paymentDate` is a date-time. The frontend asks for a day and sends noon, or nothing for today.
 - **Cash payment**: recorded in the first open cash session, at the current time. Without an open session it is recorded
   nowhere, without an error.
-- **Recurring expenses**: generated every day at 06:00 until `endDate`, then deactivated.
+- **Recurring expenses**: generated every day at 06:00, one occurrence at a time, until deactivated. `startDate` is the
+  first occurrence. `endDate` is the payment deadline of that **first** occurrence, not the end of the series: the days
+  between the two are given to every generated expense. The frontend calculates the next deadline from them.
 - **Changes** (`PUT`): an expense while it is `PENDING`; for a recurring expense, only the description, the amount, the
-  end date and the link. They are not written to the audit log.
-- **Attachments**: `attachmentUrl` is the address of a document stored elsewhere. The backend receives no files.
-- **Asked for, but missing in the backend**: partial payments, file upload, an audit entry for the changes, payments and
-  cancellations of expenses. `recurringExpenseId` and `createdBy` are not in the answers.
+  payment deadline and the link. An overdue or partly paid expense is refused. Changes, payments and cancellations of
+  expenses are in the audit log; those of recurring expenses are not.
+- **Attachments**: the frontend only handles the address of a document stored elsewhere (`attachmentUrl`). The backend
+  accepts files (`POST …/{id}/attachment`), but gives them the address `/files/expenses/{id}/{filename}` while
+  `FileController` only serves `/files/{subdirectory}/{filename}`: a stored file cannot be opened.
+- **Missing in the answers**: `recurringExpenseId` and `createdBy`.
 
 ## Calculated by the frontend
 
@@ -98,7 +104,7 @@ exports, listing the contributions of partners.
 
 ## Known limits of the backend
 
-- Audit logs cover sales and their payments, inventory validation and the creation of expenses only.
+- Audit logs cover sales and their payments, inventory validation and expenses only.
 - A deactivated user keeps access until their access token expires (15 minutes), but can no longer renew it.
 - CORS allows the mobile applications (`https://localhost`, `capacitor://localhost`) only if they are listed in
   `APP_CORS_ALLOWED_ORIGINS`.

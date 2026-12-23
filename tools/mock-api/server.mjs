@@ -283,10 +283,26 @@ const toggle =
   ({ params: [id], body }) =>
     Object.assign(find(name, id), { active: body.active });
 
-const payExpense = moveTo('expenses', ['PENDING', 'PARTIALLY_PAID', 'OVERDUE'], 'PAID', ({ body }) => ({
-  paymentMethod: body.paymentMethod,
-  paymentDate: body.paymentDate ?? now(),
-}));
+/** Pays everything that remains, or only the amount given. */
+function payExpense({ params: [id], body, user }) {
+  required(body, 'paymentMethod');
+  const expense = find('expenses', id);
+  expectStatus(expense, 'PENDING', 'PARTIALLY_PAID', 'OVERDUE');
+  const paying = Math.min(body.amount ?? expense.remainingAmount, expense.remainingAmount);
+  const remainingAmount = expense.remainingAmount - paying;
+  Object.assign(expense, {
+    paidAmount: expense.paidAmount + paying,
+    remainingAmount,
+    status: remainingAmount ? 'PARTIALLY_PAID' : 'PAID',
+    paymentMethod: body.paymentMethod,
+    paymentDate: body.paymentDate ?? now(),
+  });
+  if (body.paymentMethod === 'CASH') {
+    const description = `Expense payment: ${expense.expenseNumber}`;
+    recordCash('EXPENSE_PAYMENT', -paying, 'EXPENSE', expense.id, description, user);
+  }
+  return expense;
+}
 
 /** As in the backend, cash counts only while a session is open, and always at the current time. */
 function recordCash(transactionType, amount, referenceType, referenceId, description, user) {
@@ -532,6 +548,8 @@ const ROUTES = [
         expenseNumber: number('EXP'),
         categoryId: Number(body.categoryId),
         ...pick(body, 'description', 'amount', 'expenseDate', 'dueDate', 'notes', 'attachmentUrl'),
+        paidAmount: 0,
+        remainingAmount: body.amount,
         status: 'PENDING',
         paymentMethod: null,
         paymentDate: null,
@@ -555,22 +573,10 @@ const ROUTES = [
         'notes',
         'attachmentUrl',
       ];
-      return update(expense, changes, fields);
+      return Object.assign(update(expense, changes, fields), { remainingAmount: expense.amount });
     },
   ],
-  [
-    'POST expenses/:id/pay',
-    'EXPENSE_CREATE',
-    (request) => {
-      required(request.body, 'paymentMethod');
-      const expense = payExpense(request);
-      if (expense.paymentMethod === 'CASH') {
-        const description = `Expense payment: ${expense.expenseNumber}`;
-        recordCash('EXPENSE_PAYMENT', -expense.amount, 'EXPENSE', expense.id, description, request.user);
-      }
-      return expense;
-    },
-  ],
+  ['POST expenses/:id/pay', 'EXPENSE_CREATE', payExpense],
   [
     'POST expenses/:id/cancel',
     'EXPENSE_CREATE',
