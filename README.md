@@ -24,6 +24,10 @@ http://localhost:4200. The two use different ports on purpose: a browser keeps o
 demo sales waiting to be sent can never reach the real shop. How the real API behaves, and how the frontend works
 around its limits, is described in [docs/api-contract.md](docs/api-contract.md).
 
+`npm start` and `npm run start:demo` do not work offline: only a build has a service worker. To try the application
+offline with the real API, use `npm run start:offline` (http://localhost:4202). On other devices, browsers only allow
+this over HTTPS.
+
 ## Structure
 
 ```text

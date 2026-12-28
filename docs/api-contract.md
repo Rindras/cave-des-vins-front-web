@@ -56,6 +56,15 @@ ordinary endpoints, one operation at a time (`sync-api.service.ts`):
   missing.
 - **Inventory**: `POST inventories` with the local identifier in `notes`, `POST …/items`, then `POST …/start`. An
   interrupted attempt is recognised by that note and continued.
+- **Expense**: `POST expenses` with `[ref:local identifier]` at the end of `notes`, also when it is recorded with a
+  connection, because an answer can be lost. The frontend hides it. Before sending again, it looks for that reference.
+- **Expense payment**: `POST expenses/{id}/pay` with an exact `paymentDate`. Before sending, the frontend reads the
+  expense: the same date and method mean that it is already recorded; another paid amount than the one known on the
+  device is a conflict.
+
+Expenses, their categories and recurring expenses are copied to the device (`offline-records.service.ts`), at most every
+five minutes. Changing or cancelling an expense, its bill, categories, and paying an occurrence without an expense need
+the server.
 
 | Outcome                                       | On the device                                  |
 | --------------------------------------------- | ---------------------------------------------- |

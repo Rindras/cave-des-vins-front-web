@@ -10,6 +10,7 @@
     "ng": "ng",
     "start": "ng serve web",
     "start:demo": "ng serve web --port 4201 --proxy-config apps/web/proxy.demo.conf.json",
+    "start:offline": "npm run build:web && node tools/preview.mjs",
     "start:mobile": "ng serve mobile --port 4300",
     "mock-api": "node tools/mock-api/server.mjs",
     "build": "npm run build:web && npm run build:mobile",

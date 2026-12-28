@@ -2,7 +2,8 @@ import { Injectable, inject } from '@angular/core';
 import { API_PATHS, SessionStore } from '@cave/core';
 import { PERMISSIONS, type Permission } from '@cave/domain';
 import { type Observable, catchError, forkJoin, map, of, shareReplay } from 'rxjs';
-import { ApiClient, type ApiRow } from './api-client.service';
+import type { ApiRow } from './api-client.service';
+import { OfflineRecords } from './offline-records.service';
 
 interface NameSource {
   readonly path: string;
@@ -41,7 +42,7 @@ const CACHE_MS = 30_000;
 /** The backend answers with identifiers only. Lists of names are shared and kept for a short time. */
 @Injectable({ providedIn: 'root' })
 export class ReferenceNames {
-  private readonly client = inject(ApiClient);
+  private readonly client = inject(OfflineRecords);
   private readonly session = inject(SessionStore);
   private readonly cache = new Map<
     NameKind,
@@ -82,7 +83,7 @@ export class ReferenceNames {
     if (cached && cached.expires > Date.now() && cached.userId === userId) {
       return cached.names;
     }
-    const names = this.client.rows<ApiRow>(path).pipe(
+    const names = this.client.rows(path).pipe(
       map((rows) => new Map(rows.map((row) => [row.id, label(row)]))),
       // A missing name must not hide the record that refers to it.
       catchError(() => {

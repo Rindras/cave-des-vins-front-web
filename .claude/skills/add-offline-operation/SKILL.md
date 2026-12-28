@@ -25,16 +25,14 @@ and `sync-engine.service.ts` before editing.
 First confirm with the user that it really must work offline. It needs backend support, and refusals arrive
 later, when the person may have left.
 
-**The compiler will not find these places for you.** Existing code tests for `SALE_CREATE` and treats
-_everything else_ as an inventory:
+The compiler finds the places marked with (c); the others are yours to remember:
 
 - `libs/domain/enums/index.ts`: add it to `OperationType`.
-- `operation-queue.service.ts`: `entityStatus` (status and official number shown on the record) and `discard`
-  (what giving up means). Turn the two-way tests into a `switch` over the type, with no default branch, so that
-  the next addition fails to compile.
+- `operation-queue.service.ts`: `entityStatus` (status and official number shown on the record) and
+  `discardWrites` (what giving up means) (c). Keep these `switch` without a default branch.
 - `sync-engine.service.ts`: `stockWrites`, if it changes stock. Also `libs/domain/business-rules/stock.ts`
   for the pending effect.
-- `libs/shared/utilities/labels.ts`: name shown on the synchronization page.
+- `libs/shared/utilities/labels.ts`: name shown on the synchronization page. `DISCARD_PERMISSIONS` in `sync.page.ts` (c).
 - `sync-api.service.ts`: how it is sent. The backend's `sync/push` records nothing, so use the ordinary endpoints, and
   make every step safe to repeat: look for what an interrupted attempt left before creating anything.
 - `docs/api-contract.md`: type, payload and possible refusals.

@@ -43,8 +43,11 @@ export class OperationQueueService {
     return operations;
   }
 
-  /** Stores the business entity and its operation in one transaction: both exist, or neither. */
-  async enqueue(operation: NewOperation, entityWrite: LocalWrite): Promise<void> {
+  /**
+   * Stores the business entity and its operation in one transaction: both exist, or neither. An
+   * expense or its payment has no other record on the device than its operation.
+   */
+  async enqueue(operation: NewOperation, ...entityWrites: readonly LocalWrite[]): Promise<void> {
     const user = this.session.user();
     if (!user) {
       throw new AppError('authentication', $localize`Please sign in again.`);
@@ -60,7 +63,7 @@ export class OperationQueueService {
       status: 'PENDING',
       retryCount: 0,
     };
-    await this.commit([entityWrite, { store: 'operations', type: 'put', value }]);
+    await this.commit([...entityWrites, { store: 'operations', type: 'put', value }]);
     this.enqueuedEvents.next();
   }
 
@@ -83,11 +86,10 @@ export class OperationQueueService {
 
   /** Explicit manager decision. A sale stays visible, marked as cancelled with the reason. */
   async discard(operation: PendingOperation, reason: string): Promise<void> {
-    const sale = operation.operationType === 'SALE_CREATE' && (await this.sales.getById(operation.entityId));
-    const saleWrites: LocalWrite[] = sale
-      ? [{ store: 'sales', type: 'put', value: cancelled(sale, reason) }]
-      : await this.reopenInventory(operation);
-    await this.commit([{ store: 'operations', type: 'delete', id: operation.id }, ...saleWrites]);
+    await this.commit([
+      { store: 'operations', type: 'delete', id: operation.id },
+      ...(await this.discardWrites(operation, reason)),
+    ]);
   }
 
   /** Write that aligns the status shown on the entity with the one of its operation. */
@@ -96,33 +98,57 @@ export class OperationQueueService {
     syncStatus: PendingOperation['status'],
     ack?: SyncAcknowledgment,
   ): Promise<LocalWrite[]> {
-    if (operation.operationType === 'SALE_CREATE') {
-      const sale = await this.sales.getById(operation.entityId);
-      return sale
-        ? [
-            {
-              store: 'sales',
-              type: 'put',
-              value: {
-                ...sale,
-                syncStatus,
-                saleNumber: ack?.reference ?? sale.saleNumber,
-                syncWarning: ack?.message,
+    switch (operation.operationType) {
+      case 'SALE_CREATE': {
+        const sale = await this.sales.getById(operation.entityId);
+        const saleNumber = ack?.reference ?? sale?.saleNumber;
+        return sale && saleNumber
+          ? [
+              {
+                store: 'sales',
+                type: 'put',
+                value: { ...sale, syncStatus, saleNumber, syncWarning: ack?.message },
               },
-            },
-          ]
-        : [];
+            ]
+          : [];
+      }
+      case 'INVENTORY_SUBMIT': {
+        const session = await this.inventories.getById(operation.entityId);
+        return session
+          ? [
+              {
+                store: 'inventories',
+                type: 'put',
+                value: { ...session, syncStatus, inventoryNumber: ack?.reference ?? session.inventoryNumber },
+              },
+            ]
+          : [];
+      }
+      case 'EXPENSE_CREATE':
+      case 'EXPENSE_PAY':
+        return [];
     }
-    const session = await this.inventories.getById(operation.entityId);
-    return session
-      ? [
-          {
-            store: 'inventories',
-            type: 'put',
-            value: { ...session, syncStatus, inventoryNumber: ack?.reference ?? session.inventoryNumber },
-          },
-        ]
-      : [];
+  }
+
+  private async discardWrites(operation: PendingOperation, reason: string): Promise<LocalWrite[]> {
+    switch (operation.operationType) {
+      case 'SALE_CREATE': {
+        const sale = await this.sales.getById(operation.entityId);
+        return sale ? [{ store: 'sales', type: 'put', value: cancelled(sale, reason) }] : [];
+      }
+      case 'INVENTORY_SUBMIT':
+        return this.reopenInventory(operation);
+      case 'EXPENSE_CREATE':
+        // Its payments have nothing left to pay.
+        return this.state()
+          .filter(
+            ({ operationType, entityId }) =>
+              operationType === 'EXPENSE_PAY' && entityId === operation.entityId,
+          )
+          .map(({ id }) => ({ store: 'operations', type: 'delete', id }));
+      case 'EXPENSE_PAY':
+        return [];
+    }
   }
 
   private async reopenInventory(operation: PendingOperation): Promise<LocalWrite[]> {

@@ -233,6 +233,111 @@ describe('SyncEngineService', () => {
     expect(queue.operations()).toEqual([]);
   });
 
+  describe('expenses made on this device', () => {
+    const EXPENSES = '/api/v1/expenses';
+    const ID = '0f0f0f0f-1111-4222-8333-444444444444';
+    const listed = (row: object) => ({
+      content: [
+        {
+          id: 7,
+          expenseNumber: 'EXP-7',
+          expenseDate: '2026-03-01',
+          paidAmount: 0,
+          status: 'PENDING',
+          ...row,
+        },
+      ],
+      totalElements: 1,
+      last: true,
+    });
+    const reference = { notes: `Bill 12\n[ref:${ID}]` };
+    const payment = {
+      expenseId: ID,
+      expenseDate: '2026-03-01',
+      paidBefore: 0,
+      amount: 400,
+      full: false,
+      paymentMethod: 'CASH',
+      paymentDate: '2026-03-02T09:00:00.000Z',
+    };
+    const create = () =>
+      queue.enqueue({
+        operationType: 'EXPENSE_CREATE',
+        entityType: 'EXPENSE',
+        entityId: ID,
+        payload: {
+          id: ID,
+          description: 'Taxi',
+          amount: 900,
+          expenseDate: '2026-03-01',
+          notes: 'Bill 12',
+          createdAt: 'x',
+        },
+      });
+    const pay = (more: object = {}) =>
+      queue.enqueue({
+        operationType: 'EXPENSE_PAY',
+        entityType: 'EXPENSE',
+        entityId: ID,
+        payload: { ...payment, ...more },
+      });
+
+    it('records an expense, then its payment, with the reference that recognises them', async () => {
+      await create();
+      await pay();
+      const run = engine.run();
+      (await next(EXPENSES)).flush(listed({ notes: null }));
+      const created = await next(EXPENSES);
+      expect(created.request.body).toEqual({
+        description: 'Taxi',
+        amount: 900,
+        expenseDate: '2026-03-01',
+        ...reference,
+      });
+      created.flush({ id: 7, expenseNumber: 'EXP-7' });
+      (await next(EXPENSES)).flush(listed(reference));
+      const paid = await next(`${EXPENSES}/7/pay`);
+      expect(paid.request.body).toEqual({
+        amount: 400,
+        paymentMethod: 'CASH',
+        paymentDate: '2026-03-02T12:00:00.000',
+      });
+      paid.flush({});
+      await run;
+      expect(queue.operations()).toEqual([]);
+    });
+
+    it('repeats neither of them when only the answer was lost', async () => {
+      await create();
+      await pay();
+      const run = engine.run();
+      (await next(EXPENSES)).flush(listed(reference));
+      (await next(EXPENSES)).flush(
+        listed({ ...reference, paidAmount: 400, paymentMethod: 'CASH', paymentDate: '2026-03-02T12:00:00' }),
+      );
+      await run;
+      expect(queue.operations()).toEqual([]);
+    });
+
+    it('leaves the decision to a person when the expense was paid elsewhere meanwhile', async () => {
+      await pay({ expenseId: '7' });
+      const run = engine.run();
+      (await next(`${EXPENSES}/7`)).flush({
+        ...listed({ paidAmount: 400, paymentMethod: 'CASH', paymentDate: '2026-03-02T11:00:00' }).content[0],
+      });
+      await run;
+      expect(queue.operations()[0].status).toBe('CONFLICT');
+      expect(queue.operations()[0].lastError).toContain('EXP-7');
+    });
+
+    it('gives up the payments of an expense that is given up', async () => {
+      await create();
+      await pay();
+      await queue.discard(queue.operations()[0], 'Mistake');
+      expect(queue.operations()).toEqual([]);
+    });
+  });
+
   it('saves the changes with their cursor, and applies deletions', async () => {
     await database.repository('products').save(aProduct({ id: 'old' }));
     changes.mockResolvedValue({

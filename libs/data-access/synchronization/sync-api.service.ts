@@ -1,8 +1,16 @@
 import { Injectable, inject } from '@angular/core';
 import { API_PATHS, AppError, silentContext, toAppError } from '@cave/core';
-import type { InventorySession, PendingOperation, Sale, SyncAcknowledgment } from '@cave/domain';
+import type {
+  ExpenseDraft,
+  ExpensePaymentDraft,
+  InventorySession,
+  PendingOperation,
+  Sale,
+  SyncAcknowledgment,
+} from '@cave/domain';
 import { firstValueFrom } from 'rxjs';
 import { ApiClient, type ApiRow } from '../api/api-client.service';
+import { isLocalId, referenceIn, withReference } from '../api/expense-reference';
 
 interface ServerSale extends ApiRow {
   readonly saleNumber: string;
@@ -14,6 +22,16 @@ interface ServerInventory extends ApiRow {
   readonly inventoryNumber: string;
   readonly status: string;
   readonly notes: string | null;
+}
+
+interface ServerExpense extends ApiRow {
+  readonly expenseNumber: string;
+  readonly expenseDate: string;
+  readonly paidAmount: number;
+  readonly status: string;
+  readonly paymentMethod?: string | null;
+  readonly paymentDate?: string | null;
+  readonly notes?: string | null;
 }
 
 /** Refusals that depend on the state of the shop, and that a manager can resolve. */
@@ -34,11 +52,23 @@ export class SyncApiService {
   /** Rejects only when the connection or the session is lost: the outcome is then unknown. */
   async push(operation: PendingOperation): Promise<SyncAcknowledgment> {
     try {
-      return operation.operationType === 'SALE_CREATE'
-        ? await this.pushSale(operation, operation.payload as Sale)
-        : await this.pushInventory(operation.payload as InventorySession);
+      return await this.send(operation);
     } catch (error) {
       return refusal(explain(toAppError(error), operation));
+    }
+  }
+
+  private send(operation: PendingOperation): Promise<SyncAcknowledgment> {
+    const { operationType, payload } = operation;
+    switch (operationType) {
+      case 'SALE_CREATE':
+        return this.pushSale(operation, payload as Sale);
+      case 'INVENTORY_SUBMIT':
+        return this.pushInventory(payload as InventorySession);
+      case 'EXPENSE_CREATE':
+        return this.pushExpense(payload as ExpenseDraft);
+      case 'EXPENSE_PAY':
+        return this.pushExpensePayment(payload as ExpensePaymentDraft);
     }
   }
 
@@ -147,6 +177,72 @@ export class SyncApiService {
     return { outcome: found ? 'DUPLICATE' : 'APPLIED', reference: session.inventoryNumber };
   }
 
+  private async pushExpense({
+    id,
+    notes,
+    description,
+    categoryId,
+    amount,
+    expenseDate,
+    dueDate,
+  }: ExpenseDraft): Promise<SyncAcknowledgment> {
+    const found = await this.findExpense(id, expenseDate);
+    const { expenseNumber } =
+      found ??
+      (await this.post<ServerExpense>(API_PATHS.expenses, {
+        description,
+        categoryId,
+        amount,
+        expenseDate,
+        dueDate,
+        notes: withReference(notes, id),
+      }));
+    return { outcome: found ? 'DUPLICATE' : 'APPLIED', reference: expenseNumber };
+  }
+
+  /** The exact time of the payment tells whether an interrupted attempt has recorded it. */
+  private async pushExpensePayment(payment: ExpensePaymentDraft): Promise<SyncAcknowledgment> {
+    const { expenseId, expenseDate, paidBefore, amount, full, paymentMethod, paymentDate } = payment;
+    const expense = isLocalId(expenseId)
+      ? await this.findExpense(expenseId, expenseDate)
+      : await firstValueFrom(
+          this.client.get<ServerExpense>(`${API_PATHS.expenses}/${expenseId}`, this.context),
+        );
+    if (!expense) {
+      throw new AppError('conflict', $localize`The expense to pay is not on the server.`);
+    }
+    const { id, expenseNumber: reference, status } = expense;
+    const elapsed = Math.abs(Date.parse(expense.paymentDate ?? '') - Date.parse(paymentDate));
+    if (elapsed <= 1000 && expense.paymentMethod === paymentMethod) {
+      return { outcome: 'DUPLICATE', reference };
+    }
+    if (Math.round(expense.paidAmount) !== paidBefore || status === 'PAID' || status === 'CANCELLED') {
+      return {
+        outcome: 'CONFLICT',
+        reference,
+        message: $localize`Expense ${reference}:number: has changed on the server: this payment was not recorded. Give it up, then record it again if it is still due.`,
+      };
+    }
+    await this.post(`${API_PATHS.expenses}/${id}/pay`, {
+      amount: full ? undefined : amount,
+      paymentMethod,
+      paymentDate,
+    });
+    return { outcome: 'APPLIED', reference };
+  }
+
+  /** Expenses are listed most recent first, so the search stops at the date of the wanted one. */
+  private async findExpense(localId: string, expenseDate: string): Promise<ServerExpense | undefined> {
+    const isWanted = ({ notes }: ServerExpense) => referenceIn(notes) === localId;
+    const expenses = await firstValueFrom(
+      this.client.rows<ServerExpense>(API_PATHS.expenses, {
+        until: (expense) => isWanted(expense) || expense.expenseDate < expenseDate,
+        context: this.context,
+      }),
+    );
+    return expenses.find(isWanted);
+  }
+
   private post<T>(path: string, body: object): Promise<T> {
     return firstValueFrom(this.client.send<T>('POST', path, body, this.context));
   }
@@ -155,8 +251,8 @@ export class SyncApiService {
 /** The backend names products by number only, which means nothing to the person who has to decide. */
 function explain(error: AppError, { payload }: PendingOperation): AppError {
   const [, id] = /(?:product id|not active): (\d+)/.exec(error.serverMessage) ?? [];
-  const items = (payload as { readonly items: readonly { productId: string; productName: string }[] }).items;
-  const name = items.find(({ productId }) => productId === id)?.productName;
+  const { items } = payload as { readonly items?: readonly { productId: string; productName: string }[] };
+  const name = items?.find(({ productId }) => productId === id)?.productName;
   if (!name) {
     return error;
   }

@@ -20,11 +20,37 @@ export interface Expense extends Identifiable {
   readonly expenseDate: BusinessDate;
   readonly dueDate?: BusinessDate;
   readonly paymentMethod?: PaymentMethod;
-  readonly paymentDate?: UtcTimestamp;
+  /** Day of the last payment. */
+  readonly paymentDate?: BusinessDate;
   readonly status: ExpenseStatus;
   readonly notes?: string;
   readonly attachmentUrl?: string;
   readonly createdAt?: UtcTimestamp;
+}
+
+/** Expense recorded on this device, before the server gives it a number. */
+export interface ExpenseDraft extends Identifiable {
+  readonly description: string;
+  readonly categoryId: string;
+  readonly amount: Money;
+  readonly expenseDate: BusinessDate;
+  readonly dueDate?: BusinessDate | null;
+  readonly notes?: string | null;
+  readonly createdAt: UtcTimestamp;
+}
+
+/** Payment recorded on this device, for an expense of the server or for a draft. */
+export interface ExpensePaymentDraft {
+  readonly expenseId: string;
+  readonly description: string;
+  readonly expenseDate: BusinessDate;
+  /** What this device knew to be paid: anything else on the server needs a person's decision. */
+  readonly paidBefore: Money;
+  readonly amount: Money;
+  /** Pays everything that remains. */
+  readonly full: boolean;
+  readonly paymentMethod: PaymentMethod;
+  readonly paymentDate: UtcTimestamp;
 }
 
 export interface ExpenseCategory extends Identifiable {

@@ -88,7 +88,7 @@ const EXPENSES: ResourceDefinition<Expense> = {
         { key: 'dueDate', label: $localize`Due date`, format: 'date' },
         { key: 'status', label: $localize`Payment`, format: 'status' },
         { key: 'paymentMethod', label: $localize`Payment method`, format: 'code' },
-        { key: 'paymentDate', label: $localize`Last payment on`, format: 'datetime' },
+        { key: 'paymentDate', label: $localize`Last payment on`, format: 'date' },
         { key: 'attachmentUrl', label: $localize`Bill or receipt`, format: 'link' },
         { key: 'notes', label: $localize`Notes` },
         { key: 'createdAt', label: $localize`Recorded on`, format: 'datetime' },

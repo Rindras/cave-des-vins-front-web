@@ -29,6 +29,9 @@
         <div>
           <strong>{{ operation.operationType | cdvValue: 'code' }}</strong>
           · {{ operation.clientTimestamp | cdvValue: 'datetime' }}
+          @if (expenseOf(operation); as expense) {
+            <p>{{ expense.description }} · {{ expense.amount | cdvValue: 'money' }}</p>
+          }
           @if (operation.lastError) {
             <p class="muted">{{ operation.lastError }}</p>
           }

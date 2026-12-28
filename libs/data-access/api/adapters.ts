@@ -9,12 +9,14 @@ import {
 } from '@cave/domain';
 import { type Observable, from, map, mergeMap, reduce } from 'rxjs';
 import { API_PATHS } from '@cave/core';
-import type { ApiClient, ApiRow } from './api-client.service';
+import type { ApiRow } from './api-client.service';
+import { withoutReference } from './expense-reference';
+import type { OfflineRecords } from './offline-records.service';
 import type { NameKind, NameLookup } from './reference-names.service';
 import type { StockedProducts } from './stocked-products.service';
 
 export interface AdapterTools {
-  readonly client: ApiClient;
+  readonly client: Pick<OfflineRecords, 'rows'>;
   readonly stock: StockedProducts;
 }
 
@@ -180,7 +182,7 @@ export const ADAPTERS: Readonly<Record<string, ResourceAdapter>> = {
       cancellationReason: row['cancellationReason'],
     }),
     completeRecord: (row, { client }) =>
-      client.rows<ApiRow>(`${P.sales}/${row.id}/payments`).pipe(
+      client.rows(`${P.sales}/${row.id}/payments`).pipe(
         map((payments) => ({
           ...row,
           paymentMethod: payments[0]?.['paymentMethod'],
@@ -237,13 +239,14 @@ export const ADAPTERS: Readonly<Record<string, ResourceAdapter>> = {
     dateKey: 'expenseDate',
     serverSort: 'expenseDate,desc',
     serverDate: 'expenseDate',
-    read: (row, name) => ({
+    read: (row, name, day) => ({
       ...row,
       ...expenseAmounts(row),
       categoryName: name('expenseCategory', row['categoryId']),
+      notes: withoutReference(row['notes']),
+      paymentDate: day(row['paymentDate']),
     }),
   },
-  [`${P.expenses}/:id/pay`]: PAYMENT,
   [`${P.recurringExpenses}/:id/occurrences/:id/pay`]: PAYMENT,
   [P.expenseCategories]: { listOnly: true },
   [P.recurringExpenses]: {
@@ -259,7 +262,7 @@ export const ADAPTERS: Readonly<Record<string, ResourceAdapter>> = {
     completeRecord: (row, { client }) => {
       const series = row as unknown as RecurringExpense;
       const until = ({ expenseDate }: ApiRow) => String(expenseDate) < series.startDate;
-      return client.rows<ApiRow>(P.expenses, { until }).pipe(
+      return client.rows(P.expenses, { until }).pipe(
         map((rows) => ({
           ...row,
           expenses: rows
@@ -290,9 +293,9 @@ export const ADAPTERS: Readonly<Record<string, ResourceAdapter>> = {
     read: readSalaryRecord,
     // The backend lists salaries one employee at a time.
     load: ({ client }) =>
-      client.rows<ApiRow>(P.employees).pipe(
+      client.rows(P.employees).pipe(
         mergeMap((employees) => from(employees)),
-        mergeMap(({ id }) => client.rows<ApiRow>(`${P.salaryRecords}/${id}`), 4),
+        mergeMap(({ id }) => client.rows(`${P.salaryRecords}/${id}`), 4),
         reduce<readonly ApiRow[], readonly ApiRow[]>((all, rows) => [...all, ...rows], []),
         map((rows) => rows.filter(({ active }) => active)),
       ),
@@ -370,10 +373,10 @@ export function adapterFor(path: string): ResourceAdapter {
 
 /** Splits `sales/12` into its list and identifier; `null` when the path is not a single record. */
 export function recordOf(path: string): { readonly list: string; readonly id: string } | null {
-  const [, listPath, id] = /^(.+)\/(\d+)$/.exec(path) ?? [];
+  const [, listPath, id] = /^(.+)\/(\d+|[\da-f-]{36})$/.exec(path) ?? [];
   return listPath ? { list: listPath, id } : null;
 }
 
 function keyOf(path: string): string {
-  return path.replace(/\/[\d-]+(?=\/|$)/g, '/:id');
+  return path.replace(/\/(?:[\d-]+|[\da-f-]{36})(?=\/|$)/g, '/:id');
 }

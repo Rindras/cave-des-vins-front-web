@@ -17,6 +17,7 @@ import type {
   UtcTimestamp,
 } from '@cave/domain';
 import { Subject } from 'rxjs';
+import { OfflineRecords } from '../api/offline-records.service';
 import { CatalogueApiService } from './catalogue-api.service';
 import { OperationQueueService } from './operation-queue.service';
 import { SyncApiService } from './sync-api.service';
@@ -35,6 +36,7 @@ export class SyncEngineService {
   private readonly api = inject(SyncApiService);
   private readonly catalogue = inject(CatalogueApiService);
   private readonly queue = inject(OperationQueueService);
+  private readonly records = inject(OfflineRecords);
   private readonly database = inject(LocalDatabase);
   private readonly products = this.database.repository('products');
   private readonly metadata = this.database.repository('metadata');
@@ -102,6 +104,7 @@ export class SyncEngineService {
     try {
       const pushed = await this.push();
       await this.pull();
+      await this.records.refresh();
       const now = this.clock.now();
       await this.metadata.save({ id: METADATA_KEYS.lastSync, value: now });
       this.lastSuccess.set(now);
@@ -152,6 +155,9 @@ export class SyncEngineService {
     await this.queue.commit(
       await (applied ? this.appliedWrites(operation, ack) : this.rejectedWrites(operation, ack)),
     );
+    if (applied && operation.entityType === 'EXPENSE') {
+      this.records.invalidate();
+    }
     if (applied && ack.message) {
       this.eventStream.next({ type: 'warning', pushed: 1, message: `${ack.reference}: ${ack.message}` });
     }

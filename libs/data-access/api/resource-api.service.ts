@@ -5,6 +5,7 @@ import { type Observable, combineLatest, defer, map, of, switchMap, take, tap } 
 import { type DayOf, type ResourceAdapter, adapterFor, recordOf } from './adapters';
 import { ApiClient, type ApiRow } from './api-client.service';
 import { type PageQuery, businessDate, isFiltered, selectRows } from './local-query';
+import { OfflineRecords } from './offline-records.service';
 import { type NameLookup, ReferenceNames } from './reference-names.service';
 import { StockedProducts } from './stocked-products.service';
 
@@ -14,10 +15,11 @@ export type { PageQuery, QueryValue } from './local-query';
 @Injectable({ providedIn: 'root' })
 export class ResourceApiService {
   private readonly client = inject(ApiClient);
+  private readonly records = inject(OfflineRecords);
   private readonly names = inject(ReferenceNames);
   private readonly timeZone = inject(APP_CONFIG).businessTimeZone;
   private readonly day: DayOf = (instant) => businessDate(instant, this.timeZone);
-  private readonly tools = { client: this.client, stock: inject(StockedProducts) };
+  private readonly tools = { client: this.records, stock: inject(StockedProducts) };
 
   list<T extends Identifiable>(path: string, query: PageQuery): Observable<Page<T>> {
     const adapter = adapterFor(path);
@@ -48,9 +50,12 @@ export class ResourceApiService {
     const found =
       record && adapter.listOnly
         ? this.rows(record.list, adapter).pipe(map((rows) => findRow(rows, record.id)))
-        : this.read(this.client.get<ApiRow>(path).pipe(map((row) => [row])), adapter).pipe(
-            map(([row]) => row),
-          );
+        : this.read(
+            (record ? this.records.record(record.list, record.id) : this.client.get<ApiRow>(path)).pipe(
+              map((row) => [row]),
+            ),
+            adapter,
+          ).pipe(map(([row]) => row));
     return found.pipe(
       switchMap((row) => adapter.completeRecord?.(row, this.tools) ?? of(row)),
       map((row) => row as T),
@@ -72,7 +77,7 @@ export class ResourceApiService {
   }
 
   upload<T>(path: string, file: Blob, fileName: string): Observable<T> {
-    return this.client.upload<T>(path, file, fileName);
+    return this.records.requireServer(path, () => this.client.upload<T>(path, file, fileName));
   }
 
   /** `address` is the one the backend wrote in a record, such as `/api/v1/files/expenses/1/a.pdf`. */
@@ -83,7 +88,7 @@ export class ResourceApiService {
 
   private send<T>(method: 'POST' | 'PUT' | 'PATCH', path: string, body: object): Observable<T> {
     const written = adapterFor(path).write?.({ ...body }, this.day(new Date().toISOString()) ?? '') ?? body;
-    return this.client.send<T>(method, path, written).pipe(tap(() => this.names.invalidate()));
+    return this.records.send<T>(method, path, { ...written }).pipe(tap(() => this.names.invalidate()));
   }
 
   private serverPage(
@@ -91,7 +96,7 @@ export class ResourceApiService {
     adapter: ResourceAdapter,
     { page, size }: PageQuery,
   ): Observable<Page<ApiRow>> {
-    return combineLatest([this.client.page<ApiRow>(path, page, size), this.lookup(adapter)]).pipe(
+    return combineLatest([this.records.page(path, page, size), this.lookup(adapter)]).pipe(
       take(1),
       map(([{ content, totalElements, complete }, name]) => ({
         content: convert(complete ? slice(content, page, size) : content, adapter, name, this.day),
@@ -114,7 +119,7 @@ export class ResourceApiService {
       from && serverDate
         ? (row: ApiRow) => (businessDate(row[serverDate], this.timeZone) ?? from) < from
         : undefined;
-    return this.read(load?.(this.tools) ?? this.client.rows<ApiRow>(path, { until }), adapter);
+    return this.read(load?.(this.tools) ?? this.records.rows(path, { until }), adapter);
   }
 
   private read(rows: Observable<readonly ApiRow[]>, adapter: ResourceAdapter): Observable<readonly ApiRow[]> {

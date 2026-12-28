@@ -83,7 +83,7 @@ test('records an expense and its payment', async ({ page }) => {
   await page.getByRole('textbox', { name: 'Payment date' }).fill('02/03/2026');
   await page.getByRole('dialog').getByRole('button', { name: 'Record payment' }).click();
   await expect(page.getByText('Paid', { exact: true })).toBeVisible();
-  await expect(page.getByText(/02\/03\/2026,? 12:00/)).toBeVisible();
+  await expect(page.locator('dl > div', { hasText: 'Last payment on' })).toContainText('02/03/2026');
   await expect(page.getByRole('button', { name: 'Cancel expense' })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Edit' })).toHaveCount(0);
 });

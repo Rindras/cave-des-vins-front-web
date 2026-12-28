@@ -44,7 +44,7 @@ export const FEATURE_ROUTES: Routes = [
     () => import('@cave/features/purchases/purchases.routes'),
   ),
   online('employees', [P.userManage], () => import('@cave/features/employees/employees.routes')),
-  online('finance', [P.expenseView], () => import('@cave/features/expenses/finance.routes')),
+  offlineCapable('finance', [P.expenseView], () => import('@cave/features/expenses/finance.routes')),
   online('payroll', [P.payrollManage], () => import('@cave/features/payroll/payroll.routes')),
   online('cash', [P.expenseView], () => import('@cave/features/cash-management/cash.routes')),
   online('partnership', [P.partnershipManage], () => import('@cave/features/partnership/partnership.routes')),

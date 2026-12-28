@@ -43,9 +43,10 @@ describe('shell', () => {
   });
 
   it('limits an offline session to the pages that work offline', async () => {
-    signIn('offline', PERMISSIONS.saleCreate, PERMISSIONS.expenseView);
-    expect(await visit('/finance')).toBe('/offline');
+    signIn('offline', PERMISSIONS.saleCreate, PERMISSIONS.expenseView, PERMISSIONS.productView);
+    expect(await visit('/products')).toBe('/offline');
     expect(await visit('/sales')).toBe('/offline');
+    expect(await visit('/finance')).toBe('/finance');
     expect(await visit('/sales/pos')).toBe('/sales/pos');
     expect(await visit('/sync')).toBe('/sync');
   });

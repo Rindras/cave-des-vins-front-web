@@ -394,7 +394,6 @@
   "6665159883083331578": "Abandonner",
   "1810952619330896144": "Tout a été envoyé.",
   "7671348449328214095": "Abandonner cette opération",
-  "6985719922439357527": "Elle ne sera jamais envoyée au serveur. Une vente reste sur cet appareil, marquée comme annulée ; un inventaire peut être corrigé et soumis à nouveau.",
   "1591806885836234889": "Abandonner",
   "795890916060309463": "Rôles",
   "4555457172864212828": "Utilisateurs",
@@ -573,5 +572,12 @@
   "2188414673324792884": "Total restant :",
   "373288125794268068": "Toutes les dépenses récurrentes sont payées.",
   "9139116787994661381": "Payer en avance",
-  "2989794483577605021": "Aucun paiement pour l’instant."
+  "2989794483577605021": "Aucun paiement pour l’instant.",
+  "638564274911457755": "Cet élément n’est pas encore sur cet appareil.",
+  "1372409013116064143": "Impossible sans le serveur. Réessayez une fois la connexion revenue et tout synchronisé.",
+  "1237091429765529882": "Cette liste n’est pas encore sur cet appareil. Connectez-vous une fois avec une connexion pour la voir hors ligne.",
+  "7494639587588311167": "La dépense à payer n’est pas sur le serveur.",
+  "9079291985181641828": "La dépense {$number} a changé sur le serveur : ce paiement n’a pas été enregistré. Abandonnez-le, puis enregistrez-le à nouveau s’il est toujours dû.",
+  "5271176402416319763": "Elle ne sera jamais envoyée au serveur. Une vente reste sur cet appareil, marquée comme annulée ; un inventaire peut être corrigé et soumis à nouveau ; une dépense ou un paiement est retiré de cet appareil.",
+  "5002292170317921466": "Nouvelle dépense"
 }

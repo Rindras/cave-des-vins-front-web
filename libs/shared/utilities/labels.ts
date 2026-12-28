@@ -100,6 +100,8 @@ const CODES: Readonly<Record<string, string>> = {
   USER_DISABLED: $localize`User deactivated`,
   SALE_CREATE: $localize`New sale`,
   INVENTORY_SUBMIT: $localize`Inventory`,
+  EXPENSE_CREATE: $localize`New expense`,
+  EXPENSE_PAY: $localize`Expense payment`,
 };
 
 export function statusPresentation(value: unknown): StatusPresentation {

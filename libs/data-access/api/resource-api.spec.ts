@@ -69,8 +69,8 @@ describe('ResourceApiService', () => {
 
   it('sends the day of a payment as a date-time', async () => {
     vi.useFakeTimers({ now: new Date('2026-03-10T22:00:00Z'), toFake: ['Date'] }); // The 11th in the shop.
-    const occurrence = 'recurring-expenses/1/occurrences/2026-04-01/pay';
-    const pay = async (paymentDate: string | null, path = 'expenses/1/pay') => {
+    const path = 'recurring-expenses/1/occurrences/2026-04-01/pay';
+    const pay = async (paymentDate: string | null) => {
       const sent = firstValueFrom(api.post(path, { paymentMethod: 'CASH', paymentDate }));
       const request = await next(path);
       request.flush({});
@@ -78,7 +78,6 @@ describe('ResourceApiService', () => {
       return request.request.body as unknown;
     };
     expect(await pay('2026-03-02')).toEqual({ paymentMethod: 'CASH', paymentDate: '2026-03-02T12:00:00' });
-    expect(await pay('2026-03-02', occurrence)).toMatchObject({ paymentDate: '2026-03-02T12:00:00' });
     expect(await pay('2026-03-11')).toEqual({ paymentMethod: 'CASH' });
     expect(await pay(null)).toEqual({ paymentMethod: 'CASH' });
     vi.useRealTimers();

@@ -1,5 +1,5 @@
 import { type Page, expect, test } from '@playwright/test';
-import { openAs, sell, signIn } from './support';
+import { choose, openAs, sell, signIn, unique } from './support';
 
 const syncBadge = (page: Page) => page.locator('cdv-header cdv-sync-status');
 
@@ -47,6 +47,53 @@ test('sells offline, survives a restart without network, then synchronizes once'
   await openAs(page, 'cashier', '/sales/device');
   await expect(page.getByRole('cell', { name: /^SALE-/ })).toHaveCount(1);
   await expect(page.getByRole('cell', { name: 'Synchronized' })).toHaveCount(1);
+});
+
+test('records and pays an expense offline, then sends each once', async ({ page, context }) => {
+  const description = unique('Taxi');
+  await openAs(page, 'manager', '/finance');
+  await expect(syncBadge(page)).toContainText('Up to date');
+  await context.setOffline(true);
+  await page.getByRole('link', { name: 'Expenses', exact: true }).click();
+  await page.getByRole('link', { name: 'New expense' }).click();
+  await page.getByLabel('Description').fill(description);
+  await choose(page, 'Category', 'Water');
+  await page.getByLabel('Amount').fill('50000');
+  await page.getByRole('textbox', { name: 'Expense date' }).fill('01/03/2026');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('heading', { name: /^TMP-/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Record payment' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Amount paid').fill('20000');
+  await choose(page, 'Payment method', 'Mobile money');
+  await dialog.getByRole('button', { name: 'Record payment' }).click();
+  await expect(page.getByText('Partly paid', { exact: true })).toBeVisible();
+  await expect(syncBadge(page)).toContainText('2');
+
+  // The server records the expense, but its answer is lost.
+  let created = 0;
+  await context.route('**/api/v1/expenses', async (route) => {
+    if (route.request().method() === 'POST' && ++created === 1) {
+      await route.fetch();
+      await route.abort();
+    } else {
+      await route.continue();
+    }
+  });
+  await context.setOffline(false);
+  await expect.poll(() => created).toBe(1);
+  await expect(syncBadge(page)).toContainText('Sync error');
+  await syncBadge(page).click();
+  await expect(page.getByText(description).first()).toBeVisible();
+  await page.getByRole('button', { name: 'Synchronize now' }).click();
+  await expect(syncBadge(page)).toContainText('Up to date');
+  expect(created).toBe(1);
+  await page.getByRole('link', { name: 'Finance' }).click();
+  await page.getByRole('link', { name: 'Expenses', exact: true }).click();
+  await page.getByRole('searchbox').last().fill(description);
+  const row = page.getByRole('row', { name: description });
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText(/EXP-.*30\s000 Ar/);
 });
 
 test('keeps a refused sale and lets a manager retry or give it up', async ({ page }) => {
