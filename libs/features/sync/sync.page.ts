@@ -8,6 +8,7 @@ import {
   PERMISSIONS,
   type PendingOperation,
   type Permission,
+  type ReceptionDraft,
 } from '@cave/domain';
 import {
   CanDirective,
@@ -26,6 +27,7 @@ const DISCARD_PERMISSIONS: Readonly<Record<OperationType, Permission>> = {
   INVENTORY_SUBMIT: PERMISSIONS.inventoryManage,
   EXPENSE_CREATE: PERMISSIONS.expenseCreate,
   EXPENSE_PAY: PERMISSIONS.expenseCreate,
+  PURCHASE_RECEIVE: PERMISSIONS.stockAdjust,
 };
 
 @Component({
@@ -69,10 +71,15 @@ export class SyncPage {
     return entityType === 'EXPENSE' ? (payload as ExpenseDraft) : null;
   }
 
+  /** The same goes for a reception: these quantities must be readable to record it again. */
+  protected receptionOf({ operationType, payload }: PendingOperation): ReceptionDraft | null {
+    return operationType === 'PURCHASE_RECEIVE' ? (payload as ReceptionDraft) : null;
+  }
+
   protected async discard(operation: PendingOperation): Promise<void> {
     const answer = await this.confirm.ask({
       title: $localize`Give up this operation`,
-      message: $localize`It will never be sent to the server. A sale stays on this device, marked as cancelled; an inventory can be corrected and submitted again; an expense or a payment is removed from this device.`,
+      message: $localize`It will never be sent to the server. A sale stays on this device, marked as cancelled; an inventory can be corrected and submitted again; an expense, a payment or a reception is removed from this device.`,
       confirmLabel: $localize`Give up`,
       fields: [{ key: 'reason', label: $localize`Reason`, type: 'textarea', required: true }],
     });

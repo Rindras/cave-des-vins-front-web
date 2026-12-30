@@ -102,6 +102,7 @@ const CODES: Readonly<Record<string, string>> = {
   INVENTORY_SUBMIT: $localize`Inventory`,
   EXPENSE_CREATE: $localize`New expense`,
   EXPENSE_PAY: $localize`Expense payment`,
+  PURCHASE_RECEIVE: $localize`Merchandise received`,
 };
 
 export function statusPresentation(value: unknown): StatusPresentation {

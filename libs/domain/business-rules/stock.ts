@@ -1,5 +1,5 @@
 import type { StockStatus } from '../enums';
-import type { InventoryItem, InventorySummary, PendingOperation, Product, SaleItem } from '../models';
+import type { InventoryItem, InventorySummary, PendingOperation, Product } from '../models';
 
 export function stockStatus(product: Pick<Product, 'availableStock' | 'minimumStock'>): StockStatus {
   if (product.availableStock <= 0) {
@@ -8,29 +8,47 @@ export function stockStatus(product: Pick<Product, 'availableStock' | 'minimumSt
   return product.availableStock <= product.minimumStock ? 'LOW_STOCK' : 'AVAILABLE';
 }
 
+/** What an operation does to the stock of each product once the server has recorded it. */
+export function stockEffect({ operationType, payload }: PendingOperation): ReadonlyMap<string, number> {
+  const effect = new Map<string, number>();
+  if (operationType !== 'SALE_CREATE' && operationType !== 'PURCHASE_RECEIVE') {
+    return effect;
+  }
+  const sign = operationType === 'SALE_CREATE' ? -1 : 1;
+  const { items } = payload as { items: readonly { productId: string; quantity: number }[] };
+  for (const { productId, quantity } of items) {
+    effect.set(productId, (effect.get(productId) ?? 0) + sign * quantity);
+  }
+  return effect;
+}
+
+/** A refused reception may already be in the server's stock, recorded by someone else. */
+function changesStock({ operationType, status }: PendingOperation): boolean {
+  return operationType === 'PURCHASE_RECEIVE'
+    ? status === 'PENDING' || status === 'PROCESSING'
+    : status !== 'SYNCED';
+}
+
 /**
- * Local stock projection: last known server stock minus the quantities of sales the server
+ * Local stock projection: last known server stock, minus the sales and plus the receptions the server
  * has not acknowledged. Deriving it keeps it correct whatever order pulls and pushes land in.
  */
 export function projectStock(
   products: readonly Product[],
   operations: readonly PendingOperation[],
 ): readonly Product[] {
-  const sold = new Map<string, number>();
-  for (const operation of operations) {
-    if (operation.operationType !== 'SALE_CREATE' || operation.status === 'SYNCED') {
-      continue;
-    }
-    for (const item of (operation.payload as { items: readonly SaleItem[] }).items) {
-      sold.set(item.productId, (sold.get(item.productId) ?? 0) + item.quantity);
+  const pending = new Map<string, number>();
+  for (const operation of operations.filter(changesStock)) {
+    for (const [productId, change] of stockEffect(operation)) {
+      pending.set(productId, (pending.get(productId) ?? 0) + change);
     }
   }
-  if (sold.size === 0) {
+  if (pending.size === 0) {
     return products;
   }
   return products.map((product) => {
-    const quantity = sold.get(product.id);
-    return quantity ? { ...product, availableStock: product.availableStock - quantity } : product;
+    const change = pending.get(product.id);
+    return change ? { ...product, availableStock: product.availableStock + change } : product;
   });
 }
 

@@ -8,13 +8,13 @@ import {
   SessionStore,
   toAppError,
 } from '@cave/core';
-import type {
-  LocalWrite,
-  PendingOperation,
-  SaleItem,
-  SyncAcknowledgment,
-  SyncState,
-  UtcTimestamp,
+import {
+  type LocalWrite,
+  type PendingOperation,
+  type SyncAcknowledgment,
+  type SyncState,
+  type UtcTimestamp,
+  stockEffect,
 } from '@cave/domain';
 import { Subject } from 'rxjs';
 import { OfflineRecords } from '../api/offline-records.service';
@@ -29,6 +29,8 @@ export interface SyncEvent {
 }
 
 const LOCK_NAME = 'cave-des-vins-sync';
+/** Records whose list is copied to the device, and must be read again once one is sent. */
+const COPIED_ENTITIES: ReadonlySet<string> = new Set(['EXPENSE', 'PURCHASE_ORDER']);
 
 /** Pushes queued operations in order, then pulls server changes. One run at a time per device. */
 @Injectable({ providedIn: 'root' })
@@ -155,7 +157,7 @@ export class SyncEngineService {
     await this.queue.commit(
       await (applied ? this.appliedWrites(operation, ack) : this.rejectedWrites(operation, ack)),
     );
-    if (applied && operation.entityType === 'EXPENSE') {
+    if (applied && COPIED_ENTITIES.has(operation.entityType)) {
       this.records.invalidate();
     }
     if (applied && ack.message) {
@@ -189,17 +191,14 @@ export class SyncEngineService {
 
   /** Keeps local stock right between the acknowledgment and the pull that carries the new value. */
   private async stockWrites(operation: PendingOperation): Promise<LocalWrite[]> {
-    if (operation.operationType !== 'SALE_CREATE') {
-      return [];
-    }
     const writes: LocalWrite[] = [];
-    for (const item of (operation.payload as { items: readonly SaleItem[] }).items) {
-      const product = await this.products.getById(item.productId);
+    for (const [productId, change] of stockEffect(operation)) {
+      const product = await this.products.getById(productId);
       if (product) {
         writes.push({
           store: 'products',
           type: 'put',
-          value: { ...product, availableStock: product.availableStock - item.quantity },
+          value: { ...product, availableStock: product.availableStock + change },
         });
       }
     }

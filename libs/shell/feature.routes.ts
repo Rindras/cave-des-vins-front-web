@@ -38,7 +38,7 @@ export const FEATURE_ROUTES: Routes = [
     [P.productCreate, P.productUpdate],
     () => import('@cave/features/suppliers/suppliers.routes'),
   ),
-  online(
+  offlineCapable(
     'purchases',
     [P.productCreate, P.stockAdjust],
     () => import('@cave/features/purchases/purchases.routes'),

@@ -16,6 +16,9 @@ import {
   PERMISSIONS,
   type PaymentMethod,
   type PendingOperation,
+  type Permission,
+  type PurchaseOrderItem,
+  type ReceptionDraft,
   type UtcTimestamp,
   daysBetween,
 } from '@cave/domain';
@@ -35,12 +38,15 @@ interface Snapshot {
   readonly savedAt: UtcTimestamp;
 }
 
-/** Lists that can be read without the server. */
-const LISTS: readonly string[] = [
-  API_PATHS.expenses,
-  API_PATHS.expenseCategories,
-  API_PATHS.recurringExpenses,
-];
+/** Lists that can be read without the server, for whoever may read them. */
+const LISTS: ReadonlyMap<string, Permission> = new Map<string, Permission>([
+  [API_PATHS.expenses, PERMISSIONS.expenseView],
+  [API_PATHS.expenseCategories, PERMISSIONS.expenseView],
+  [API_PATHS.recurringExpenses, PERMISSIONS.expenseView],
+  [API_PATHS.purchases, PERMISSIONS.productView],
+  // Names shown on the orders.
+  [API_PATHS.suppliers, PERMISSIONS.productView],
+]);
 const PAYMENT = new RegExp(`^${API_PATHS.expenses}/([\\da-f-]+)/pay$`);
 const MAX_AGE_MS = 300_000;
 const DAY_MS = 86_400_000;
@@ -108,7 +114,7 @@ export class OfflineRecords {
   requireServer<T>(path: string, request: () => Observable<T>): Observable<T> {
     return defer(() => {
       const [list] = path.split('/');
-      if (LISTS.includes(list) && (this.disconnected() || path.split('/').some(isLocalId))) {
+      if (LISTS.has(list) && (this.disconnected() || path.split('/').some(isLocalId))) {
         throw new AppError(
           'validation',
           $localize`This cannot be done without the server. Try again once the connection is back and everything is synchronized.`,
@@ -125,12 +131,13 @@ export class OfflineRecords {
 
   /** Copies the lists to this device. A failure keeps the previous copy, and is tried again later. */
   async refresh(): Promise<void> {
-    if (!this.session.can(PERMISSIONS.expenseView) || !(await this.outdated())) {
+    const lists = [...LISTS].filter(([, permission]) => this.session.can(permission)).map(([path]) => path);
+    if (lists.length === 0 || !(await this.outdated(lists))) {
       return;
     }
     this.stale = false;
     try {
-      for (const path of LISTS) {
+      for (const path of lists) {
         await this.save(
           path,
           await firstValueFrom(this.client.rows<ApiRow>(path, { context: silentContext() })),
@@ -141,15 +148,15 @@ export class OfflineRecords {
     }
   }
 
-  private async outdated(): Promise<boolean> {
+  private async outdated(lists: readonly string[]): Promise<boolean> {
     if (this.stale) {
       return true;
     }
-    const snapshots = await Promise.all(LISTS.map((path) => this.snapshot(path)));
+    const snapshots = await Promise.all(lists.map((path) => this.snapshot(path)));
     return snapshots.some((copy) => !copy || Date.now() - Date.parse(copy.savedAt) > MAX_AGE_MS);
   }
 
-  private disconnected(): boolean {
+  disconnected(): boolean {
     return !this.network.online() || this.session.mode() === 'offline';
   }
 
@@ -158,7 +165,7 @@ export class OfflineRecords {
     remote: () => Observable<T>,
     local: (rows: readonly ApiRow[]) => T,
   ): Observable<T> {
-    if (!LISTS.includes(path)) {
+    if (!LISTS.has(path)) {
       return remote();
     }
     const kept = () => from(this.local(path)).pipe(map(local));
@@ -181,9 +188,14 @@ export class OfflineRecords {
         $localize`This list is not on this device yet. Sign in once with a connection to see it offline.`,
       );
     }
-    return path === API_PATHS.expenses
-      ? withPendingExpenses(snapshot.rows, this.queue.operations())
-      : snapshot.rows;
+    switch (path) {
+      case API_PATHS.expenses:
+        return withPendingExpenses(snapshot.rows, this.queue.operations());
+      case API_PATHS.purchases:
+        return withPendingReceptions(snapshot.rows, this.queue.operations());
+      default:
+        return snapshot.rows;
+    }
   }
 
   private create<T>(body: Fields): Observable<T> {
@@ -284,7 +296,7 @@ export class OfflineRecords {
   /** Keeps the copy right between two synchronizations. */
   private async remember(path: string, row: unknown): Promise<void> {
     const [list, , action] = path.split('/');
-    if (!LISTS.includes(list)) {
+    if (!LISTS.has(list)) {
       return;
     }
     this.stale = true;
@@ -310,6 +322,40 @@ export class OfflineRecords {
 const isRecord = ({ id, notes }: ApiRow, wanted: string): boolean =>
   id === wanted || referenceIn(notes) === wanted;
 const keyOf = (path: string): string => `records:${path}`;
+
+/** Orders as they will be once this device's receptions are sent. */
+export function withPendingReceptions(
+  rows: readonly ApiRow[],
+  operations: readonly PendingOperation[],
+): readonly ApiRow[] {
+  const orders = new Map(rows.map((row) => [row.id, row]));
+  for (const { operationType, payload, status } of operations) {
+    if (operationType !== 'PURCHASE_RECEIVE' || (status !== 'PENDING' && status !== 'PROCESSING')) {
+      continue;
+    }
+    const { orderId, items: received } = payload as ReceptionDraft;
+    const order = orders.get(orderId);
+    const items = (order?.['items'] ?? []) as readonly PurchaseOrderItem[];
+    const arrived = new Map(received.map((item) => [item.itemId, item]));
+    const known = received.every(({ itemId, receivedBefore }) =>
+      items.some(({ id, receivedQuantity }) => id === itemId && receivedQuantity === receivedBefore),
+    );
+    // Otherwise the copy already contains this reception, or the order has changed.
+    if (order && known) {
+      const updated = items.map((item) => ({
+        ...item,
+        receivedQuantity: item.receivedQuantity + (arrived.get(item.id)?.quantity ?? 0),
+      }));
+      const complete = updated.every((item) => item.receivedQuantity >= item.orderedQuantity);
+      orders.set(orderId, {
+        ...order,
+        items: updated,
+        status: complete ? 'RECEIVED' : 'PARTIALLY_RECEIVED',
+      });
+    }
+  }
+  return [...orders.values()];
+}
 
 /** Expenses as they will be once this device's work is sent, most recent first like the backend. */
 export function withPendingExpenses(

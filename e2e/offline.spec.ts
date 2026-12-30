@@ -96,6 +96,54 @@ test('records and pays an expense offline, then sends each once', async ({ page,
   await expect(row).toContainText(/EXP-.*30\s000 Ar/);
 });
 
+test('receives a delivery offline, then adds the bottles once', async ({ page, context }) => {
+  await openAs(page, 'manager', '/purchases/new');
+  await choose(page, 'Supplier', 'Demo Supplier');
+  await choose(page, 'Product', 'Whisky Specimen');
+  await page.getByLabel('Quantity').fill('10');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Confirm order' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Confirm order' }).click();
+  await expect(page.getByRole('link', { name: 'Receive merchandise' })).toBeVisible();
+  const number = (await page.getByRole('heading', { name: /^PO-/ }).textContent())!.trim();
+  // Signing in again copies the orders to the device.
+  await openAs(page, 'manager', '/purchases');
+  await expect(syncBadge(page)).toContainText('Up to date');
+
+  await context.setOffline(true);
+  await expect(syncBadge(page)).toContainText('Offline');
+  await page.getByRole('cell', { name: number }).click();
+  await page.getByRole('link', { name: 'Receive merchandise' }).click();
+  await page.getByRole('spinbutton', { name: 'Whisky Specimen' }).fill('4');
+  await page.getByRole('button', { name: 'Confirm reception' }).click();
+  await expect(page.getByText('Reception saved on this device')).toBeVisible();
+  await expect(page.getByText('Partly received')).toBeVisible();
+  await expect(syncBadge(page)).toContainText('1');
+
+  // The server records the reception, but its answer is lost.
+  let sent = 0;
+  await context.route('**/api/v1/purchases/*/receive', async (route) => {
+    if (++sent === 1) {
+      await route.fetch();
+      await route.abort();
+    } else {
+      await route.continue();
+    }
+  });
+  await context.setOffline(false);
+  await expect.poll(() => sent).toBe(1);
+  await expect(syncBadge(page)).toContainText('Sync error');
+  await syncBadge(page).click();
+  await expect(page.getByText('4 × Whisky Specimen')).toBeVisible();
+  await page.getByRole('button', { name: 'Synchronize now' }).click();
+  await expect(syncBadge(page)).toContainText('Up to date');
+  expect(sent).toBe(1);
+  await openAs(page, 'manager', '/purchases');
+  await page.getByRole('cell', { name: number }).click();
+  await page.getByRole('link', { name: 'Receive merchandise' }).click();
+  await expect(page.getByRole('spinbutton', { name: 'Whisky Specimen' })).toHaveValue('6');
+});
+
 test('keeps a refused sale and lets a manager retry or give it up', async ({ page }) => {
   await openAs(page, 'manager', '/sales/pos');
   // Out of stock on the server; the device warns, but does not block the cashier.

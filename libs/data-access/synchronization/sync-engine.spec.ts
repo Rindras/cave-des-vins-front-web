@@ -338,6 +338,88 @@ describe('SyncEngineService', () => {
     });
   });
 
+  describe('receptions made on this device', () => {
+    const ORDER = '/api/v1/purchases/3';
+    const order = (receivedQuantity: number, status = 'CONFIRMED') => ({
+      id: 3,
+      orderNumber: 'PO-3',
+      status,
+      items: [{ id: 1, productId: 1, orderedQuantity: 10, receivedQuantity }],
+    });
+    const receive = (attempted = false) =>
+      queue.enqueue({
+        operationType: 'PURCHASE_RECEIVE',
+        entityType: 'PURCHASE_ORDER',
+        entityId: '3',
+        payload: {
+          orderId: '3',
+          attempted,
+          items: [{ itemId: '1', productId: '1', productName: 'Rosé', receivedBefore: 0, quantity: 4 }],
+        },
+      });
+
+    it('sends what arrived, and raises the stock before the pull', async () => {
+      await database.repository('products').save(aProduct({ id: '1', availableStock: 10 }));
+      await receive();
+      changes.mockImplementation(({ products }) => {
+        expect(products[0].availableStock).toBe(14);
+        return Promise.resolve(NO_CHANGES);
+      });
+      const run = engine.run();
+      (await next(ORDER)).flush(order(0));
+      const sent = await next(`${ORDER}/receive`);
+      expect(sent.request.body).toEqual({ items: [{ itemId: '1', receivedQuantity: 4 }] });
+      sent.flush(order(4, 'PARTIALLY_RECEIVED'));
+      await run;
+      expect(changes).toHaveBeenCalledTimes(1);
+      expect(queue.operations()).toEqual([]);
+    });
+
+    it('does not add the bottles twice when only the answer was lost', async () => {
+      await receive();
+      const first = engine.run();
+      (await next(ORDER)).flush(order(0));
+      (await next(`${ORDER}/receive`)).error(new ProgressEvent('error'));
+      await first;
+      expect(queue.operations()[0].status).toBe('PENDING');
+      const second = engine.run();
+      (await next(ORDER)).flush(order(4, 'PARTIALLY_RECEIVED'));
+      await second;
+      expect(queue.operations()).toEqual([]);
+    });
+
+    it('sends it again when the lost attempt was not recorded', async () => {
+      await receive(true);
+      const run = engine.run();
+      (await next(ORDER)).flush(order(0));
+      (await next(`${ORDER}/receive`)).flush(order(4));
+      await run;
+      expect(queue.operations()).toEqual([]);
+    });
+
+    it.each([
+      ['another delivery of the same size was received', order(4, 'PARTIALLY_RECEIVED')],
+      ['another quantity was received', order(2, 'PARTIALLY_RECEIVED')],
+      ['the order was cancelled', order(0, 'CANCELLED')],
+    ])('leaves the decision to a person when %s meanwhile', async (_case, current) => {
+      await receive();
+      const run = engine.run();
+      (await next(ORDER)).flush(current);
+      await run;
+      expect(queue.operations()[0].status).toBe('CONFLICT');
+      expect(queue.operations()[0].lastError).toContain('PO-3');
+
+      await queue.retry(queue.operations()[0]);
+      const again = engine.run();
+      (await next(ORDER)).flush(current);
+      await again;
+      expect(queue.operations()[0].status).toBe('CONFLICT');
+
+      await queue.discard(queue.operations()[0], 'Already recorded');
+      expect(queue.operations()).toEqual([]);
+    });
+  });
+
   it('saves the changes with their cursor, and applies deletions', async () => {
     await database.repository('products').save(aProduct({ id: 'old' }));
     changes.mockResolvedValue({

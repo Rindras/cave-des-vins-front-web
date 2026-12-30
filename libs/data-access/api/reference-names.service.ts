@@ -1,7 +1,7 @@
 import { Injectable, inject } from '@angular/core';
-import { API_PATHS, SessionStore } from '@cave/core';
+import { API_PATHS, LocalDatabase, SessionStore } from '@cave/core';
 import { PERMISSIONS, type Permission } from '@cave/domain';
-import { type Observable, catchError, forkJoin, map, of, shareReplay } from 'rxjs';
+import { type Observable, catchError, forkJoin, from, map, of, shareReplay } from 'rxjs';
 import type { ApiRow } from './api-client.service';
 import { OfflineRecords } from './offline-records.service';
 
@@ -43,6 +43,7 @@ const CACHE_MS = 30_000;
 @Injectable({ providedIn: 'root' })
 export class ReferenceNames {
   private readonly client = inject(OfflineRecords);
+  private readonly products = inject(LocalDatabase).repository('products');
   private readonly session = inject(SessionStore);
   private readonly cache = new Map<
     NameKind,
@@ -73,6 +74,14 @@ export class ReferenceNames {
     };
   }
 
+  /** The catalogue is on the device already, so products keep their names without the server. */
+  private localProducts(): Observable<Map<string, string>> {
+    return from(this.products.getAll()).pipe(
+      map((products) => new Map(products.map(({ id, name }) => [id, name]))),
+      catchError(() => of(new Map<string, string>())),
+    );
+  }
+
   private names(kind: NameKind): Observable<Map<string, string>> {
     const { path, permission, label }: NameSource = SOURCES[kind];
     if (!this.session.can(permission)) {
@@ -83,12 +92,15 @@ export class ReferenceNames {
     if (cached && cached.expires > Date.now() && cached.userId === userId) {
       return cached.names;
     }
+    if (kind === 'product' && this.client.disconnected()) {
+      return this.localProducts();
+    }
     const names = this.client.rows(path).pipe(
       map((rows) => new Map(rows.map((row) => [row.id, label(row)]))),
       // A missing name must not hide the record that refers to it.
       catchError(() => {
         this.cache.delete(kind);
-        return of(new Map<string, string>());
+        return kind === 'product' ? this.localProducts() : of(new Map<string, string>());
       }),
       shareReplay({ bufferSize: 1, refCount: false }),
     );

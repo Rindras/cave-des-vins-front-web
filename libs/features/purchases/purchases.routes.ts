@@ -1,5 +1,5 @@
 import type { Routes } from '@angular/router';
-import { API_PATHS, requirePermission } from '@cave/core';
+import { API_PATHS, requireConnection, requirePermission } from '@cave/core';
 import { DATE_RANGE_FILTERS, type ResourceDefinition, resourceRoutes } from '@cave/crud';
 import { PERMISSIONS, PURCHASE_ORDER_STATUSES, type PurchaseOrder } from '@cave/domain';
 import { statusPresentation } from '@cave/shared';
@@ -92,7 +92,7 @@ const PURCHASES: ResourceDefinition<PurchaseOrder> = {
 export default resourceRoutes(PURCHASES, [
   {
     path: 'new',
-    canMatch: [requirePermission(PERMISSIONS.productCreate)],
+    canMatch: [requireConnection, requirePermission(PERMISSIONS.productCreate)],
     title: $localize`New purchase order`,
     loadComponent: () => import('./purchase-form.page').then((module) => module.PurchaseFormPage),
   },

@@ -578,6 +578,10 @@
   "1237091429765529882": "Cette liste n’est pas encore sur cet appareil. Connectez-vous une fois avec une connexion pour la voir hors ligne.",
   "7494639587588311167": "La dépense à payer n’est pas sur le serveur.",
   "9079291985181641828": "La dépense {$number} a changé sur le serveur : ce paiement n’a pas été enregistré. Abandonnez-le, puis enregistrez-le à nouveau s’il est toujours dû.",
-  "5271176402416319763": "Elle ne sera jamais envoyée au serveur. Une vente reste sur cet appareil, marquée comme annulée ; un inventaire peut être corrigé et soumis à nouveau ; une dépense ou un paiement est retiré de cet appareil.",
+  "5559126045672185952": "Elle ne sera jamais envoyée au serveur. Une vente reste sur cet appareil, marquée comme annulée ; un inventaire peut être corrigé et soumis à nouveau ; une dépense, un paiement ou une réception est retiré de cet appareil.",
+  "611589415119147881": "Cette réception était déjà sur le serveur : elle n'a pas été ajoutée une deuxième fois.",
+  "9080816419873062928": "La commande {$number} a changé sur le serveur : cette réception n'a pas été enregistrée. Abandonnez-la, puis enregistrez à nouveau ce qui manque encore.",
+  "577286611899177119": "Réception enregistrée sur cet appareil. Elle sera envoyée au retour de la connexion.",
+  "2049923811184845714": "Une autre réception de cette commande n'a pas encore été envoyée. Ouvrez la page de synchronisation pour l'envoyer ou l'abandonner, puis réessayez.",
   "5002292170317921466": "Nouvelle dépense"
 }

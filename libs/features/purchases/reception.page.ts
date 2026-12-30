@@ -4,6 +4,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
+import { MatSnackBar } from '@angular/material/snack-bar';
 import { API_PATHS } from '@cave/core';
 import { Submission, remoteData } from '@cave/crud';
 import { ResourceApiService, SyncEngineService } from '@cave/data-access';
@@ -14,6 +15,8 @@ import {
   PageHeaderComponent,
   integerValidator,
 } from '@cave/shared';
+import { from } from 'rxjs';
+import { ReceptionService } from './reception.service';
 
 /** Records what actually arrived. Anything missing stays open for a later delivery. */
 @Component({
@@ -83,6 +86,8 @@ export class ReceptionPage {
 
   private readonly api = inject(ResourceApiService);
   private readonly sync = inject(SyncEngineService);
+  private readonly receptions = inject(ReceptionService);
+  private readonly snackBar = inject(MatSnackBar);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   protected readonly submission = inject(Submission);
@@ -117,21 +122,25 @@ export class ReceptionPage {
 
   protected async save(): Promise<void> {
     const form = this.form();
+    const order = this.order.value();
+    if (!order) {
+      return;
+    }
     if (form.invalid) {
       form.markAllAsTouched();
       return;
     }
-    const items = Object.entries(form.getRawValue())
-      .map(([itemId, quantity]) => ({ itemId, receivedQuantity: Number(quantity) }))
-      .filter(({ receivedQuantity }) => receivedQuantity > 0);
-    if (items.length === 0) {
+    const quantities = new Map(Object.entries(form.getRawValue()).map(([id, value]) => [id, Number(value)]));
+    if (![...quantities.values()].some((quantity) => quantity > 0)) {
       return;
     }
-    const path = `${API_PATHS.purchases}/${this.id()}/receive`;
-    const saved = await this.submission.send(() => this.api.post(path, { items }), {
-      success: $localize`Reception recorded`,
-    });
+    const saved = await this.submission.send(() => from(this.receptions.record(order, quantities)));
     if (saved) {
+      this.snackBar.open(
+        saved.value === 'recorded'
+          ? $localize`Reception recorded`
+          : $localize`Reception saved on this device. It will be sent when the connection is back.`,
+      );
       // The backend created stock movements: refresh the local catalogue.
       void this.sync.run();
       await this.router.navigate(['..'], { relativeTo: this.route });

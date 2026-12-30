@@ -62,8 +62,15 @@ ordinary endpoints, one operation at a time (`sync-api.service.ts`):
   expense: the same date and method mean that it is already recorded; another paid amount than the one known on the
   device is a conflict.
 
-Expenses, their categories and recurring expenses are copied to the device (`offline-records.service.ts`), at most every
-five minutes. Changing or cancelling an expense, its bill, categories, and paying an occurrence without an expense need
+- **Reception of a purchase order**: `POST purchases/{id}/receive` with `{ items: [{ itemId, receivedQuantity }] }`,
+  which **adds** the quantities. The queued operation `PURCHASE_RECEIVE` also keeps what the device knew to be received
+  before. Before sending, the frontend reads the order: the same quantities as before mean that it can be sent; the
+  quantities after, when an earlier attempt had no answer, mean that it is already recorded; anything else, or an order
+  that is no longer open, is a conflict. Two devices sending at the very same instant are not covered: that needs an
+  `operationUuid` on this endpoint, as for sales. The request has no field for the delivery time.
+
+Purchase orders, suppliers, expenses, their categories and recurring expenses are copied to the device (`offline-records.service.ts`), at most every
+five minutes. Creating, confirming or cancelling an order, changing or cancelling an expense, its bill, categories, and paying an occurrence without an expense need
 the server.
 
 | Outcome                                       | On the device                                  |

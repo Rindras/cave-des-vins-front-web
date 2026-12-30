@@ -5,6 +5,8 @@ import type {
   ExpensePaymentDraft,
   InventorySession,
   PendingOperation,
+  PurchaseOrderStatus,
+  ReceptionDraft,
   Sale,
   SyncAcknowledgment,
 } from '@cave/domain';
@@ -32,6 +34,12 @@ interface ServerExpense extends ApiRow {
   readonly paymentMethod?: string | null;
   readonly paymentDate?: string | null;
   readonly notes?: string | null;
+}
+
+interface ServerPurchase extends ApiRow {
+  readonly orderNumber: string;
+  readonly status: PurchaseOrderStatus;
+  readonly items: readonly { readonly id: string; readonly receivedQuantity: number }[];
 }
 
 /** Refusals that depend on the state of the shop, and that a manager can resolve. */
@@ -69,6 +77,8 @@ export class SyncApiService {
         return this.pushExpense(payload as ExpenseDraft);
       case 'EXPENSE_PAY':
         return this.pushExpensePayment(payload as ExpensePaymentDraft);
+      case 'PURCHASE_RECEIVE':
+        return this.pushReception(operation, payload as ReceptionDraft);
     }
   }
 
@@ -227,6 +237,45 @@ export class SyncApiService {
       amount: full ? undefined : amount,
       paymentMethod,
       paymentDate,
+    });
+    return { outcome: 'APPLIED', reference };
+  }
+
+  /**
+   * The server adds whatever it receives, so a repeated reception would count the bottles twice. The
+   * quantities it already has tell whether an interrupted attempt was recorded.
+   */
+  private async pushReception(
+    { status, lastError }: PendingOperation,
+    { orderId, items, attempted }: ReceptionDraft,
+  ): Promise<SyncAcknowledgment> {
+    const path = `${API_PATHS.purchases}/${orderId}`;
+    const order = await firstValueFrom(this.client.get<ServerPurchase>(path, this.context));
+    const reference = order.orderNumber;
+    const received = new Map(order.items.map(({ id, receivedQuantity }) => [id, receivedQuantity]));
+    const interrupted = attempted || status === 'PROCESSING' || Boolean(lastError);
+    if (
+      interrupted &&
+      items.every(
+        ({ itemId, receivedBefore, quantity }) => received.get(itemId) === receivedBefore + quantity,
+      )
+    ) {
+      return {
+        outcome: 'DUPLICATE',
+        reference,
+        message: $localize`This reception was already on the server, so it was not added again.`,
+      };
+    }
+    const receivable = order.status === 'CONFIRMED' || order.status === 'PARTIALLY_RECEIVED';
+    if (!receivable || items.some(({ itemId, receivedBefore }) => received.get(itemId) !== receivedBefore)) {
+      return {
+        outcome: 'CONFLICT',
+        reference,
+        message: $localize`Order ${reference}:number: has changed on the server: this reception was not recorded. Give it up, then record again what is still missing.`,
+      };
+    }
+    await this.post(`${path}/receive`, {
+      items: items.map(({ itemId, quantity }) => ({ itemId, receivedQuantity: quantity })),
     });
     return { outcome: 'APPLIED', reference };
   }

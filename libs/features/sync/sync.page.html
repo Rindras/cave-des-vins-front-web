@@ -32,6 +32,14 @@
           @if (expenseOf(operation); as expense) {
             <p>{{ expense.description }} · {{ expense.amount | cdvValue: 'money' }}</p>
           }
+          @if (receptionOf(operation); as reception) {
+            <p>{{ reception.orderNumber }} · {{ reception.supplierName }}</p>
+            <ul>
+              @for (item of reception.items; track item.itemId) {
+                <li>{{ item.quantity }} × {{ item.productName }}</li>
+              }
+            </ul>
+          }
           @if (operation.lastError) {
             <p class="muted">{{ operation.lastError }}</p>
           }

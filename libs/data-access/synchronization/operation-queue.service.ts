@@ -45,7 +45,7 @@ export class OperationQueueService {
 
   /**
    * Stores the business entity and its operation in one transaction: both exist, or neither. An
-   * expense or its payment has no other record on the device than its operation.
+   * expense, its payment or a reception has no other record on the device than its operation.
    */
   async enqueue(operation: NewOperation, ...entityWrites: readonly LocalWrite[]): Promise<void> {
     const user = this.session.user();
@@ -126,6 +126,7 @@ export class OperationQueueService {
       }
       case 'EXPENSE_CREATE':
       case 'EXPENSE_PAY':
+      case 'PURCHASE_RECEIVE':
         return [];
     }
   }
@@ -147,6 +148,7 @@ export class OperationQueueService {
           )
           .map(({ id }) => ({ store: 'operations', type: 'delete', id }));
       case 'EXPENSE_PAY':
+      case 'PURCHASE_RECEIVE':
         return [];
     }
   }

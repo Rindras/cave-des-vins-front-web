@@ -95,6 +95,20 @@ describe('stock', () => {
     expect(product.availableStock).toBe(7);
   });
 
+  it('adds receptions waiting to be sent, but not refused ones', () => {
+    const reception = (status: PendingOperation['status'], quantity: number) =>
+      ({
+        operationType: 'PURCHASE_RECEIVE',
+        status,
+        payload: { items: [{ productId: 'product-1', quantity }] },
+      }) as unknown as PendingOperation;
+    const [product] = projectStock(
+      [aProduct({ availableStock: 10 })],
+      [reception('PENDING', 6), reception('PROCESSING', 1), reception('CONFLICT', 4)],
+    );
+    expect(product.availableStock).toBe(17);
+  });
+
   it('summarizes counted products only', () => {
     const item = (theoreticalQuantity: number, physicalQuantity: number | null) => ({
       productId: 'p',

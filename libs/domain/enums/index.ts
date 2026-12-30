@@ -19,4 +19,5 @@ export type ExpenseStatus = (typeof EXPENSE_STATUSES)[number];
 export type SalaryPaymentStatus = 'PENDING' | 'PAID' | 'CANCELLED';
 export type CashSessionStatus = 'OPEN' | 'CLOSED';
 export type DistributionStatus = 'DRAFT' | 'APPROVED' | 'PAID' | 'CANCELLED';
-export type OperationType = 'SALE_CREATE' | 'INVENTORY_SUBMIT' | 'EXPENSE_CREATE' | 'EXPENSE_PAY';
+export type OperationType =
+  'SALE_CREATE' | 'INVENTORY_SUBMIT' | 'EXPENSE_CREATE' | 'EXPENSE_PAY' | 'PURCHASE_RECEIVE';
